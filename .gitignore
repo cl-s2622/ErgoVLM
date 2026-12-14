@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+venv/
+.venv/
+__pycache__/
+*.onnx
+*.pt
+*.pth
+*.safetensors
+*.bin
+ergovlm_standing_outputs/
