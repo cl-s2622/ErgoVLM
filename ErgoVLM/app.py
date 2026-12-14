@@ -725,8 +725,8 @@ with gr.Blocks(
             )
             bench_cases = gr.Gallery(
                 value=BENCHMARK_CASE_STUDIES,
-                columns=3,
-                rows=2,
+                columns=6,
+                rows=1,
                 height=480,
                 object_fit="contain",
                 selected_index=0,
