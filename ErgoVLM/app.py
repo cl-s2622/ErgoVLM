@@ -51,15 +51,15 @@ BENCHMARK_CASE_STUDIES = [
         "Case 3 - LinkedIn 7245807",
     ),
     (
-        os.path.join(SAMPLE_IMAGE_DIR, "pexels-linkedin-3867848.jpg"),
-        "Case 4 - LinkedIn 3867848",
+        os.path.join(SAMPLE_IMAGE_DIR, "thestandingdesk-OdDrvqtSCao-unsplash.jpg"),
+        "Case 4 - Full-Body Standing Typing",
     ),
     (
         os.path.join(
             SAMPLE_IMAGE_DIR,
-            "pexels-standsome-worklifestyle-3540493-10321963.jpg",
+            "thestandingdesk-cgD-TtiJvRY-unsplash.jpg",
         ),
-        "Case 5 - Pexels 10321963",
+        "Case 5 - Full-Body Standing Desk (Oblique)",
     ),
     (
         os.path.join(
@@ -629,7 +629,7 @@ def _run_selected_benchmark(case_selection):
     return grid, table, f"### Case Study: {caption}\n\n{report}"
 
 def _run_batch_6cases_benchmark():
-    """Run all six standing-desk case studies and export a publication-ready summary CSV."""
+    """Run six vision and ergonomic telemetry cases and export a summary CSV."""
     all_rows = []
     for image_path, caption in BENCHMARK_CASE_STUDIES:
         if not os.path.isfile(image_path):
@@ -663,7 +663,7 @@ def _run_batch_6cases_benchmark():
     raw_df["Peak VRAM (MB)"] = pd.to_numeric(raw_df["Peak VRAM (MB)"], errors="coerce")
 
     summary_df = (
-        raw_df.groupby("Model (Course Topic)", as_index=False)
+        raw_df.groupby("Model", as_index=False)
         .agg(
             Cases_Tested=("Case", "count"),
             Mean_Latency_ms=("Latency (ms)", lambda x: round(x.mean(), 1)),
@@ -685,7 +685,7 @@ def _run_batch_6cases_benchmark():
 
     md = (
         f"### Six-case batch benchmark completed ({len(all_rows)} standing-desk images)\n"
-        f"- **Summary table for paper Section 5.3:** `{sum_csv}`\n"
+        f"- **CIS606 benchmark summary table:** `{sum_csv}`\n"
         f"- **Per-image raw records:** `{raw_csv}`\n"
         f"> **Key finding:** Across six camera angles and workstation types, closed-vocabulary "
         f"models (Faster R-CNN, YOLOv8, and RT-DETR) achieved no more than 50% average "

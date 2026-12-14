@@ -81,7 +81,7 @@ def run_faster_rcnn(img_rgb):
     del model
     _reset_vram()
     return vis, {
-        "Model (Course Topic)": "Faster R-CNN (Obj. Detection)",
+        "Model": "Faster R-CNN (Obj. Detection)",
         "Paradigm": "Two-Stage CNN (COCO-80)",
         "Latency (ms)": latency_ms,
         "Peak VRAM (MB)": vram_mb,
@@ -131,7 +131,7 @@ def run_ultralytics_detector(img_rgb, model_type="yolo"):
     del model
     _reset_vram()
     return vis, {
-        "Model (Course Topic)": topic,
+        "Model": topic,
         "Paradigm": paradigm,
         "Latency (ms)": latency_ms,
         "Peak VRAM (MB)": vram_mb,
@@ -144,11 +144,11 @@ def run_ultralytics_detector(img_rgb, model_type="yolo"):
 
 def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_standing_outputs/benchmark"):
     """
-    Run the Model Comparison:
-    - Faster R-CNN vs YOLOv8n vs RT-DETR-L vs Florence-2 (used in this project)
+    Run the CIS606 standalone vision model comparison:
+    - Faster R-CNN vs YOLOv8n vs RT-DETR-L vs Florence-2 (used by the standalone system)
     """
     if img_rgb is None:
-        return None, pd.DataFrame(), "Select a case-study image in the app."
+        return None, pd.DataFrame(), "Select an image to benchmark the CIS606 vision system."
 
     os.makedirs(save_dir, exist_ok=True)
     rows = []
@@ -182,7 +182,7 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
 
         vis_florence = _draw_boxes(img_rgb, boxes, labels, f"Florence-2 [OURS] ({latency_ms}ms)", (0, 230, 100))
         rows.append({
-            "Model (Course Topic)": "Florence-2-base (Captioning/VLM)",
+            "Model": "Florence-2-base (Captioning/VLM)",
             "Paradigm": "Open-Vocab Phrase Grounding",
             "Latency (ms)": latency_ms,
             "Peak VRAM (MB)": vram_mb,
@@ -213,12 +213,12 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
     df.to_csv(csv_path, index=False)
 
     report_md = (
-        f"**Research artifacts exported automatically:**\n"
+        f"**CIS606 standalone benchmark outputs:**\n"
         f"- 2x2 comparison grid (JPG, <= 1920 x 1080): `{jpg_path}`\n"
-        f"- Quantitative benchmark data (CSV): `{csv_path}`\n\n"
-        f"### Model roles across the three pipeline modules\n"
+        f"- Vision and ergonomic telemetry data (CSV): `{csv_path}`\n\n"
+        f"### CIS606 standalone vision and ergonomic telemetry pipeline\n"
         f"- **Module A — Posture Kinematics:** RTMPose-m supplies anatomical keypoints "
-        f"for posture angles and the project's ergonomic scoring rules.\n"
+        f"for posture angles and the standalone system's ergonomic scoring rules.\n"
         f"- **Module B — Equipment Grounding:** Florence-2-base grounds workstation "
         f"equipment with open-vocabulary boxes, including items missing from COCO's fixed labels.\n"
         f"- **Module C — Grounded Coaching:** SmolVLM-500M turns measured posture and "
@@ -237,7 +237,7 @@ from transformers import SegformerImageProcessor, SegformerForSemanticSegmentati
 
 def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_outputs/benchmark"):
     """
-    Model Comparison (image segmentation vs. this project's pose kinematics):
+    Compare image segmentation with the CIS606 system's pose kinematics:
     SegFormer-B0 (Semantic Mask) vs. RTMPose-m (Kinematics + RULA/REBA)
     """
     if img_rgb is None:
@@ -274,7 +274,7 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
     del model, processor
     _reset_vram()
 
-    # 2. Run RTMPose-m (Module A from this project).
+    # 2. Run RTMPose-m (the standalone system's posture-kinematics model).
     t1 = time.perf_counter()
     kin_data, skel_rgb = rtmpose_fn(img_rgb)
     pose_ms = round((time.perf_counter() - t1) * 1000, 1)
@@ -301,7 +301,7 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
 
     comp_df = pd.DataFrame([
         {
-            "Model (Course Topic)": "SegFormer-B0 (Segmentation)",
+            "Model": "SegFormer-B0 (Segmentation)",
             "Output Representation": "Pixel-level Person & Desk Mask",
             "Latency (ms)": seg_ms,
             "Peak VRAM (MB)": seg_vram,
@@ -310,7 +310,7 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
             "Verdict": "Rejected: Cannot compute joint biomechanics",
         },
         {
-            "Model (Course Topic)": "RTMPose-m (Ours - Kinematics)",
+            "Model": "RTMPose-m (CIS606 Kinematics)",
             "Output Representation": "17 Anatomical 2D Keypoints",
             "Latency (ms)": pose_ms,
             "Peak VRAM (MB)": pose_vram,
@@ -325,48 +325,47 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
     comp_df.to_csv(csv_path, index=False)
 
     summary_md = (
-        f"### Segmentation Mask vs. Pose Kinematics Comparison Complete\n"
+        f"### CIS606 Vision and Ergonomic Telemetry: Segmentation vs. Pose Kinematics\n"
         f"- **SegFormer-B0** can segment people and desk outlines, but lacks anatomical keypoint coordinates "
         f"(ear, shoulder, hip, knee, ankle) needed to calculate RULA/REBA risk scores.\n"
-        f"- **RTMPose-m (used in this project)** provides accurate joint angles in **`{pose_ms} ms`**, "
+        f"- **RTMPose-m (used by the standalone system)** provides joint angles in **`{pose_ms} ms`**, "
         f"enabling the Set-of-Mark counterfactual guide lines.\n"
-        f"- **Report image exported automatically (JPG, <= 1920 x 1080):** `{jpg_path}`"
+        f"- **Comparison image (JPG, <= 1920 x 1080):** `{jpg_path}`"
     )
     return side_by_side, comp_df, summary_md
 
 
 def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmark"):
     """
-    Read benchmark CSVs from Tab 2 and SegFormer and generate publication-quality
-    latency/VRAM comparison charts (JPG).
+    Read vision and telemetry benchmark CSVs and generate dashboard latency/VRAM charts (JPG).
     """
     bench_csv = os.path.join(save_dir, "model_benchmark.csv")
     seg_csv = os.path.join(save_dir, "segformer_vs_rtmpose.csv")
 
     dfs = []
     if os.path.exists(bench_csv):
-        bench_df = pd.read_csv(bench_csv)
-        if "Model (Course Topic)" in bench_df.columns:
-            # Hide CLIP rows from benchmark files saved before its removal.
+        bench_df = pd.read_csv(bench_csv).rename(columns={"Model (Course Topic)": "Model"})
+        if "Model" in bench_df.columns:
             bench_df = bench_df.loc[
-                ~bench_df["Model (Course Topic)"]
+                ~bench_df["Model"]
                 .astype(str)
                 .str.contains("CLIP", case=False, na=False)
             ]
         dfs.append(bench_df)
     if os.path.exists(seg_csv):
-        s_df = pd.read_csv(seg_csv)[["Model (Course Topic)", "Latency (ms)", "Peak VRAM (MB)", "Verdict"]]
+        s_df = pd.read_csv(seg_csv).rename(columns={"Model (Course Topic)": "Model"})
+        s_df = s_df[["Model", "Latency (ms)", "Peak VRAM (MB)", "Verdict"]]
         dfs.append(s_df)
 
     if not dfs:
-        return None, pd.DataFrame(), "No benchmark data found. Run a model comparison in **Tab 2 (Model Benchmark)** or use the button above first."
+        return None, pd.DataFrame(), "No vision or ergonomic telemetry benchmark data found. Run a comparison first."
 
-    all_df = pd.concat(dfs, ignore_index=True).drop_duplicates(subset=["Model (Course Topic)"], keep="last")
+    all_df = pd.concat(dfs, ignore_index=True).drop_duplicates(subset=["Model"], keep="last")
     if all_df.empty:
-        return None, pd.DataFrame(), "No current Module A or B results found. Run a comparison first."
+        return None, pd.DataFrame(), "No current vision or ergonomic telemetry results found. Run a comparison first."
 
     # Plot latency (ms) and peak VRAM (MB) in separate panels.
-    models = [m.split(" (")[0] for m in all_df["Model (Course Topic)"]]
+    models = [m.split(" (")[0] for m in all_df["Model"]]
     latencies = pd.to_numeric(all_df["Latency (ms)"], errors="coerce").fillna(0).tolist()
     vrams = pd.to_numeric(all_df["Peak VRAM (MB)"], errors="coerce").fillna(0).tolist()
     colors = ["#10b981" if ("Florence" in m or "RTMPose" in m) else "#64748b" for m in models]
@@ -381,7 +380,7 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
         axes[0].text(v + max(latencies) * 0.015, i, f"{v:.1f} ms", va="center", fontsize=9)
 
     axes[1].barh(models, vrams, color=colors)
-    axes[1].set_title("Peak GPU VRAM (MB) — Green = Selected in Ergo-Stand", fontsize=11, fontweight="bold")
+    axes[1].set_title("Peak GPU VRAM (MB) — Green = Selected in CIS606 System", fontsize=11, fontweight="bold")
     axes[1].set_xlabel("Peak VRAM (MB)")
     axes[1].invert_yaxis()
     for i, v in enumerate(vrams):
@@ -396,8 +395,8 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
     chart_rgb = cv2.cvtColor(chart_bgr, cv2.COLOR_BGR2RGB)
 
     status_md = (
-        f"### Loaded `{len(all_df)}` course-model benchmark results\n"
-        f"- **Green bars** indicate the modules used by this project (`RTMPose-m` + `Florence-2`).\n"
-        f"- **Comparison chart for reports and presentations exported automatically:** `{chart_path}`"
+        f"### Loaded `{len(all_df)}` CIS606 vision and ergonomic telemetry results\n"
+        f"- **Green bars** indicate models used by the standalone system (`RTMPose-m` + `Florence-2`).\n"
+        f"- **Dashboard benchmark chart:** `{chart_path}`"
     )
     return chart_rgb, all_df, status_md
