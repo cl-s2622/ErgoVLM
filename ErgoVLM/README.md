@@ -38,9 +38,21 @@ save a screenshot as `demo.png` and add it here with
 
 ## Sample images
 
-`sample_images/` is intentionally empty until 3-5 JPG test images are added.
-Use standing-desk scenes with the subject visible from an oblique angle. Keep
-each image at or below 1920x1080 and ensure you have permission to use it.
+The six supplied JPG case studies in `sample_images/` are available in the
+Model Benchmark selection gallery. Select a case to run the object-detection
+and posture comparisons; the report explains why the project's selected models
+fit its spatial-grounding and posture-analysis needs. The source images are
+preserved unchanged. Confirm reuse rights before redistributing them.
+
+## Pose model selection
+
+The decision matrix compares RTMPose-m with ViTPose and MediaPipe Pose.
+RTMPose-m is selected as the best fit for this implementation because its
+17-keypoint layout is already connected to the ergonomic angle calculations
+through `rtmlib` and ONNX Runtime. This is a project-integration rationale, not
+a claim of universal accuracy or speed superiority; no controlled, same-image
+benchmark of these three pose models has been run. Centimeter-level advice also
+requires camera/scale calibration and workstation geometry.
 
 ## Outputs and privacy
 

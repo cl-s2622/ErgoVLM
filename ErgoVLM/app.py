@@ -32,6 +32,45 @@ IMG_OUT_DIR = os.path.join(OUTPUT_DIR, "jpg_results")
 CSV_607_PATH = os.path.join(OUTPUT_DIR, "ergo_standing_for_607.csv")
 os.makedirs(IMG_OUT_DIR, exist_ok=True)
 
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+SAMPLE_IMAGE_DIR = os.path.join(PROJECT_DIR, "sample_images")
+BENCHMARK_CASE_STUDIES = [
+    (
+        os.path.join(
+            SAMPLE_IMAGE_DIR,
+            "pexels-standsome-worklifestyle-3540493-5301776.jpg",
+        ),
+        "Case 1 - Pexels 5301776",
+    ),
+    (
+        os.path.join(SAMPLE_IMAGE_DIR, "pexels-karamuse-10417726.jpg"),
+        "Case 2 - Karamuse 10417726",
+    ),
+    (
+        os.path.join(SAMPLE_IMAGE_DIR, "pexels-linkedin-7245807.jpg"),
+        "Case 3 - LinkedIn 7245807",
+    ),
+    (
+        os.path.join(SAMPLE_IMAGE_DIR, "pexels-linkedin-3867848.jpg"),
+        "Case 4 - LinkedIn 3867848",
+    ),
+    (
+        os.path.join(
+            SAMPLE_IMAGE_DIR,
+            "pexels-standsome-worklifestyle-3540493-10321963.jpg",
+        ),
+        "Case 5 - Pexels 10321963",
+    ),
+    (
+        os.path.join(
+            SAMPLE_IMAGE_DIR,
+            "pexels-standsome-worklifestyle-3540493-5301762.jpg",
+        ),
+        "Case 6 - Pexels 5301762",
+    ),
+]
+BENCHMARK_CASE_CAPTIONS = dict(BENCHMARK_CASE_STUDIES)
+
 
 def save_compliant_jpg(bgr_img, save_path, max_w=1920, max_h=1080, quality=90):
     """Save a JPG at no more than 1920x1080."""
@@ -544,6 +583,49 @@ def _run_seg_vs_pose_wrapper(img_rgb):
     return run_segformer_vs_rtmpose(img_rgb, rtmpose_fn=rtmpose_fn)
 
 
+def _select_benchmark_case(evt: gr.SelectData):
+    index = evt.index
+    if isinstance(index, (tuple, list)):
+        if len(index) != 1:
+            raise gr.Error("Select one case-study image.")
+        index = index[0]
+    if not isinstance(index, (int, np.integer)) or not 0 <= index < len(
+        BENCHMARK_CASE_STUDIES
+    ):
+        raise gr.Error("Select one of the case-study images.")
+
+    case = BENCHMARK_CASE_STUDIES[int(index)]
+    return case, f"Selected case: **{case[1]}**"
+
+
+def _load_benchmark_case(case_selection):
+    if (
+        not isinstance(case_selection, (tuple, list))
+        or len(case_selection) != 2
+        or case_selection[0] not in BENCHMARK_CASE_CAPTIONS
+    ):
+        raise gr.Error("Select a case-study image before running an analysis.")
+
+    image_path, caption = case_selection
+    if not os.path.isfile(image_path):
+        raise gr.Error(f"Case-study image is missing: {os.path.basename(image_path)}")
+    with Image.open(image_path) as image:
+        image_rgb = np.asarray(image.convert("RGB"))
+    return image_rgb, BENCHMARK_CASE_CAPTIONS[image_path]
+
+
+def _run_selected_benchmark(case_selection):
+    image_rgb, caption = _load_benchmark_case(case_selection)
+    grid, table, report = _run_bench_wrapper(image_rgb)
+    return grid, table, f"### Case Study: {caption}\n\n{report}"
+
+
+def _run_selected_seg_vs_pose(case_selection):
+    image_rgb, caption = _load_benchmark_case(case_selection)
+    image, table, report = _run_seg_vs_pose_wrapper(image_rgb)
+    return image, table, f"### Case Study: {caption}\n\n{report}"
+
+
 with gr.Blocks(
     title="Ergo-Stand | Standing Desk Ergonomics & Model Benchmark"
 ) as demo:
@@ -635,19 +717,35 @@ with gr.Blocks(
 
         with gr.Tab("Model Benchmark"):
             gr.Markdown(
-                "Upload the same standing-desk image to benchmark the course models "
+                "Choose one of the six included case-study images to benchmark the models "
                 "**Faster R-CNN / YOLOv8 / RT-DETR / CLIP** "
-                "alongside **Florence-2**, used in this project. Export a 2x2 comparison grid (JPG) "
-                "and a quantitative results table (CSV)."
+                "alongside **Florence-2**, used in this project. Select a tile, then run "
+                "an analysis to generate the comparison grid (JPG) and quantitative results (CSV)."
             )
-            with gr.Row():
-                bench_img = gr.Image(
-                    type="numpy",
-                    label="Upload a test image (30°–45° oblique view recommended)",
-                )
-                bench_btn = gr.Button(
-                    "Run Model Benchmark", variant="primary"
-                )
+            bench_cases = gr.Gallery(
+                value=BENCHMARK_CASE_STUDIES,
+                columns=3,
+                rows=2,
+                height=480,
+                object_fit="contain",
+                selected_index=0,
+                allow_preview=False,
+                interactive=False,
+                label="Select a standing-desk case study",
+            )
+            selected_case = gr.State(value=BENCHMARK_CASE_STUDIES[0])
+            case_selection_status = gr.Markdown(
+                f"Selected case: **{BENCHMARK_CASE_STUDIES[0][1]}**"
+            )
+            bench_cases.select(
+                fn=_select_benchmark_case,
+                inputs=[],
+                outputs=[selected_case, case_selection_status],
+                queue=False,
+            )
+            bench_btn = gr.Button(
+                "Run Model Benchmark on Selected Case", variant="primary"
+            )
 
             bench_grid = gr.Image(
                 type="numpy",
@@ -659,28 +757,24 @@ with gr.Blocks(
             bench_md = gr.Markdown(label="CLIP classification results and export paths")
 
             bench_btn.click(
-                fn=_run_bench_wrapper,
-                inputs=[bench_img],
+                fn=_run_selected_benchmark,
+                inputs=[selected_case],
                 outputs=[bench_grid, bench_table, bench_md],
                 queue=False,
             )
             with gr.Tab("Comparison Results & Analysis"):
                 gr.Markdown(
-                    "## 📊 CIS606 Course Model Comparison Results & Architecture Selection\n"
+                    "## Model Comparison Results & Architecture Selection\n"
                     "This tab combines benchmark results for the course models and automatically generates "
                     "**JPG visualizations** ready for reports and presentations."
                 )
 
                 # --- Part A: SegFormer vs RTMPose-m ---
                 gr.Markdown("### 1. Posture Representation: SegFormer-B0 (Segmentation) vs. RTMPose-m (Kinematics)")
-                with gr.Row():
-                    seg_img = gr.Image(
-                        type="numpy",
-                        label="Upload Standing-Desk Image (for SegFormer vs. RTMPose-m)",
-                    )
-                    seg_btn = gr.Button(
-                        "Run SegFormer-B0 vs. RTMPose-m Comparison", variant="primary"
-                    )
+                gr.Markdown("This comparison uses the case study selected in the gallery above.")
+                seg_btn = gr.Button(
+                    "Run SegFormer-B0 vs. RTMPose-m Comparison", variant="primary"
+                )
                 seg_out_img = gr.Image(
                     type="numpy",
                     label="Side-by-Side Comparison (Saved as compliant JPG)",
@@ -689,8 +783,8 @@ with gr.Blocks(
                 seg_out_md = gr.Markdown()
 
                 seg_btn.click(
-                    fn=_run_seg_vs_pose_wrapper,
-                    inputs=[seg_img],
+                    fn=_run_selected_seg_vs_pose,
+                    inputs=[selected_case],
                     outputs=[seg_out_img, seg_out_table, seg_out_md],
                     queue=False,
                 )
@@ -699,7 +793,7 @@ with gr.Blocks(
                 gr.Markdown("---")
                 gr.Markdown("### 2. Quantitative Benchmark Charts (Latency & Peak VRAM)")
                 load_chart_btn = gr.Button(
-                    "🔄 Load & Plot Latest Benchmark Results (from Tab 2 & Above)",
+                    "Load & Plot Latest Benchmark Results (from Tab 2 & Above)",
                     variant="secondary",
                 )
                 chart_img = gr.Image(
@@ -716,17 +810,27 @@ with gr.Blocks(
                     queue=False,
                 )
 
-                # --- Part C: Full CIS606 Course Decision Matrix ---
+                # --- Part C: Full Course Decision Matrix ---
                 gr.Markdown("---")
                 gr.Markdown(
-                    "### 3. Complete CIS606 Course Model Decision Matrix (5 Course Modules)\n"
-                    "| CIS606 Course Topic | Models Compared | Why Rejected / Limitations for Standing Desk | Final Choice in Ergo-Stand |\n"
+                    "### 3. Project-Relevant Model Decision Matrix\n"
+                    "| Course Topic | Models Compared | Why Rejected / Limitations for Standing Desk | Final Choice in Ergo-Stand |\n"
                     "| :--- | :--- | :--- | :--- |\n"
                     "| **Object Detection** | Faster R-CNN, YOLOv8, RT-DETR | Closed COCO-80 vocabulary cannot detect `standing desk` or `anti-fatigue mat`. | **Florence-2-base** (Open-vocab Phrase Grounding) |\n"
-                    "| **Image Classification** | ResNet, ViT, CLIP | Global label only; no joint coordinates, no cm-level adjustment advice. | **RTMPose-m + RULA/REBA Rules** |\n"
-                    "| **Image Segmentation** | SegFormer-B0, SAM / SlimSAM | Accurate body/desk masks, but lacks anatomical joint points for angle calculation. | **RTMPose-m Kinematics** |\n"
+                    "| **Image Classification** | CLIP | Whole-image similarity scores do not provide joint coordinates or physical distances. | **CLIP** (classification baseline only) |\n"
+                    "| **Pose Estimation** | RTMPose-m, ViTPose, MediaPipe Pose | Alternatives need a new runtime and/or keypoint-schema adapter; no head-to-head measurements are available in this app. | **RTMPose-m** (matches the existing 17-keypoint angle pipeline) |\n"
+                    "| **Image Segmentation** | SegFormer-B0 | Segmentation masks lack the anatomical joint points needed for angle calculation. | **RTMPose-m Kinematics** |\n"
                     "| **Image Captioning / VLM** | Ungrounded SmolVLM-500M | Prone to spatial hallucinations (e.g., wrong monitor height direction). | **Dual-Grounded SmolVLM + Consistency Gate** |\n"
-                    "| **Image Generation** | ADD, SANA, SANA-Sprint | Generative editing risks body/face distortion and high VRAM cost on edge devices. | **3-Line Counterfactual Set-of-Mark (<1 ms, 0 hallucination)** |"
+                )
+                gr.Markdown(
+                    "### 4. Pose Estimation Alternatives: RTMPose-m vs. ViTPose vs. MediaPipe Pose\n"
+                    "| Model | Keypoints and integration | Fit for this project |\n"
+                    "| :--- | :--- | :--- |\n"
+                    "| **RTMPose-m** | The current `rtmlib` + ONNX Runtime pipeline provides the 17 COCO-indexed body keypoints used by Module A. | **Selected:** its output indices feed the existing neck, trunk, elbow, and knee angle calculations directly, without a schema adapter. |\n"
+                    "| **ViTPose** | A transformer-based pose estimator; common COCO configurations use 17 keypoints. It would need a separate model/runtime integration and connection to the current scoring code. | A valid alternative to evaluate, but this app has no same-image benchmark showing an accuracy or latency advantage over RTMPose-m. |\n"
+                    "| **MediaPipe Pose** | Provides 33 pose landmarks through a different landmark schema and runtime. | A valid lightweight alternative, but its landmarks must be mapped and validated against the current COCO-indexed angle calculations. |\n"
+                    "\n"
+                    "**Project decision:** RTMPose-m is the best fit for the current implementation because it is already integrated, matches the keypoint layout the ergonomic rules consume, and avoids extra conversion code. This is a project-fit decision, not a claim that it is universally more accurate or faster; no controlled head-to-head measurement has been run. All three estimate image-space landmarks—centimeter-level adjustments additionally require camera/scale calibration and workstation geometry."
                 )
 if __name__ == "__main__":
     # Fix bool schema compatibility between Gradio and newer Pydantic versions.

@@ -185,12 +185,12 @@ def run_clip_zeroshot(img_rgb):
 
 def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_standing_outputs/benchmark"):
     """
-    Run the course model comparison:
+    Run the Model Comparison:
     - Faster R-CNN vs YOLOv8n vs RT-DETR-L vs Florence-2 (used in this project)
     - CLIP zero-shot posture classification
     """
     if img_rgb is None:
-        return None, pd.DataFrame(), "Please upload an image of a standing desk."
+        return None, pd.DataFrame(), "Select a case-study image in the app."
 
     os.makedirs(save_dir, exist_ok=True)
     rows = []
@@ -263,9 +263,20 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
         f"> CLIP provides only whole-image probabilities. It cannot localize the standing desk or screen, "
         f"estimate neck flexion, or recommend a specific adjustment such as raising the screen by 8 cm.\n\n"
         f"---\n"
-        f"✅ **Research artifacts exported automatically:**\n"
+        f"**Research artifacts exported automatically:**\n"
         f"- 2x2 comparison grid (JPG, <= 1920 x 1080): `{jpg_path}`\n"
-        f"- Quantitative benchmark data (CSV): `{csv_path}`"
+        f"- Quantitative benchmark data (CSV): `{csv_path}`\n\n"
+        f"### Why these models are used in Ergo-Stand\n"
+        f"- **RTMPose-m** supplies anatomical keypoints for posture angles and the "
+        f"project's ergonomic scoring rules.\n"
+        f"- **Florence-2-base** grounds workstation equipment with open-vocabulary "
+        f"boxes, including items missing from COCO's fixed labels.\n"
+        f"- **SmolVLM-500M** turns the measured posture and grounded equipment into "
+        f"coaching advice; the consistency gate checks that advice against those inputs.\n"
+        f"- **Faster R-CNN, YOLOv8, and RT-DETR** are useful detection baselines, but "
+        f"their COCO labels do not cover standing desks or anti-fatigue mats. **CLIP** "
+        f"provides image-level class scores rather than the locations and joint geometry "
+        f"needed for specific adjustments. **SegFormer-B0** produces masks, not joint points."
     )
     return grid, df, report_md
 
@@ -277,7 +288,7 @@ from transformers import SegformerImageProcessor, SegformerForSemanticSegmentati
 
 def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_outputs/benchmark"):
     """
-    Course model comparison (image segmentation vs. this project's pose kinematics):
+    Model Comparison (image segmentation vs. this project's pose kinematics):
     SegFormer-B0 (Semantic Mask) vs. RTMPose-m (Kinematics + RULA/REBA)
     """
     if img_rgb is None:
@@ -329,14 +340,14 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
     )
     vis_pose = _draw_boxes(skel_rgb, [], [], pose_title, (0, 230, 100))
 
-    # 3. Place the panels side by side and save a CIS606-compliant JPG (<= 1920x1080).
+    # 3. Place the panels side by side and save a compliant JPG (<= 1920x1080).
     side_by_side = np.hstack([vis_seg, vis_pose])
     gh, gw = side_by_side.shape[:2]
     scale = min(1920 / gw, 1080 / gh, 1.0)
     if scale < 1.0:
         side_by_side = cv2.resize(side_by_side, (int(gw * scale), int(gh * scale)), interpolation=cv2.INTER_AREA)
 
-    jpg_path = os.path.join(save_dir, "cis606_segformer_vs_rtmpose.jpg")
+    jpg_path = os.path.join(save_dir, "segformer_vs_rtmpose.jpg")
     cv2.imwrite(jpg_path, cv2.cvtColor(side_by_side, cv2.COLOR_RGB2BGR), [int(cv2.IMWRITE_JPEG_QUALITY), 90])
 
     comp_df = pd.DataFrame([
@@ -361,11 +372,11 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
     ])
 
     # Save both SegFormer and RTMPose-m results to the main CSV for dashboard charts.
-    csv_path = os.path.join(save_dir, "cis606_segformer_vs_rtmpose.csv")
+    csv_path = os.path.join(save_dir, "segformer_vs_rtmpose.csv")
     comp_df.to_csv(csv_path, index=False)
 
     summary_md = (
-        f"### ✅ Segmentation Mask vs. Pose Kinematics Comparison Complete\n"
+        f"### Segmentation Mask vs. Pose Kinematics Comparison Complete\n"
         f"- **SegFormer-B0** can segment people and desk outlines, but lacks anatomical keypoint coordinates "
         f"(ear, shoulder, hip, knee, ankle) needed to calculate RULA/REBA risk scores.\n"
         f"- **RTMPose-m (used in this project)** provides accurate joint angles in **`{pose_ms} ms`**, "
@@ -380,8 +391,8 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
     Read benchmark CSVs from Tab 2 and SegFormer and generate publication-quality
     latency/VRAM comparison charts (JPG).
     """
-    bench_csv = os.path.join(save_dir, "cis606_model_benchmark.csv")
-    seg_csv = os.path.join(save_dir, "cis606_segformer_vs_rtmpose.csv")
+    bench_csv = os.path.join(save_dir, "model_benchmark.csv")
+    seg_csv = os.path.join(save_dir, "segformer_vs_rtmpose.csv")
 
     dfs = []
     if os.path.exists(bench_csv):
@@ -418,7 +429,7 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
         axes[1].text(v + max(max(vrams), 1) * 0.015, i, f"{v:.1f} MB", va="center", fontsize=9)
 
     plt.tight_layout()
-    chart_path = os.path.join(save_dir, "cis606_benchmark_charts.jpg")
+    chart_path = os.path.join(save_dir, "benchmark_charts.jpg")
     fig.savefig(chart_path, format="jpg", pil_kwargs={"quality": 90})
     plt.close(fig)
 
@@ -426,7 +437,7 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
     chart_rgb = cv2.cvtColor(chart_bgr, cv2.COLOR_BGR2RGB)
 
     status_md = (
-        f"### 📊 Loaded `{len(all_df)}` course-model benchmark results\n"
+        f"### Loaded `{len(all_df)}` course-model benchmark results\n"
         f"- **Green bars** indicate the modules used by this project (`RTMPose-m` + `Florence-2`).\n"
         f"- **Comparison chart for reports and presentations exported automatically:** `{chart_path}`"
     )
