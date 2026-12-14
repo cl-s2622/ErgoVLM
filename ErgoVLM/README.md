@@ -32,8 +32,9 @@ create a public share URL by default. To explicitly enable one, set
 
 ## Demo
 
-**待補 Demo 截圖：** 執行程式並完成一次分析後，請將介面截圖存為
-`demo.png`，再以 `![ErgoVLM-Stand demo](demo.png)` 加入本節。
+**Demo screenshot placeholder:** After running the app and completing an analysis,
+save a screenshot as `demo.png` and add it here with
+`![ErgoVLM-Stand demo](demo.png)`.
 
 ## Sample images
 

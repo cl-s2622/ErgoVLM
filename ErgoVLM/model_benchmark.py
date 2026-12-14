@@ -11,7 +11,7 @@ from transformers import CLIPProcessor, CLIPModel
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
-# COCO 类别中与办公桌勉强相关的标签（注意：COCO 没有 standing desk 和 anti-fatigue mat！）
+# COCO labels loosely related to office equipment (COCO has no standing desk or anti-fatigue mat class).
 COCO_OFFICE_MAP = {
     1: "person",
     62: "chair",
@@ -45,7 +45,7 @@ def _draw_boxes(img_rgb, boxes, labels, title, color=(0, 180, 255)):
             canvas, lbl, (int(x1), max(20, int(y1) - 6)),
             cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2, cv2.LINE_AA
         )
-    # 顶部标题条
+    # Draw the title bar.
     cv2.rectangle(canvas, (0, 0), (w, 36), (20, 20, 20), -1)
     cv2.putText(
         canvas, title, (10, 25),
@@ -55,7 +55,7 @@ def _draw_boxes(img_rgb, boxes, labels, title, color=(0, 180, 255)):
 
 
 def run_faster_rcnn(img_rgb):
-    """CIS606 目标检测课模型 1：Faster R-CNN (Two-Stage CNN)"""
+    """CIS606 object detection model 1: Faster R-CNN (Two-Stage CNN)."""
     _reset_vram()
     model = torchvision.models.detection.fasterrcnn_resnet50_fpn(weights="DEFAULT").to(DEVICE).eval()
     tensor = F.to_tensor(Image.fromarray(img_rgb)).to(DEVICE)
@@ -94,7 +94,7 @@ def run_faster_rcnn(img_rgb):
 
 
 def run_ultralytics_detector(img_rgb, model_type="yolo"):
-    """CIS606 目标检测课模型 2 & 3：YOLOv8 (One-Stage) & RT-DETR (Transformer)"""
+    """CIS606 object detection models 2 and 3: YOLOv8 (One-Stage) and RT-DETR (Transformer)."""
     from ultralytics import YOLO, RTDETR
 
     _reset_vram()
@@ -144,7 +144,7 @@ def run_ultralytics_detector(img_rgb, model_type="yolo"):
 
 
 def run_clip_zeroshot(img_rgb):
-    """CIS606 图像分类课模型：CLIP (Zero-Shot Posture Classifier)"""
+    """CIS606 image classification model: CLIP (Zero-Shot Posture Classifier)."""
     _reset_vram()
     model_id = "openai/clip-vit-base-patch32"
     processor = CLIPProcessor.from_pretrained(model_id)
@@ -185,12 +185,12 @@ def run_clip_zeroshot(img_rgb):
 
 def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_standing_outputs/benchmark"):
     """
-    一键运行 CIS606 课堂模型横向对比：
-    - Faster R-CNN vs YOLOv8n vs RT-DETR-L vs Florence-2 (本专案选择)
-    - CLIP Zero-Shot 姿态分类对比
+    Run the CIS606 course model comparison:
+    - Faster R-CNN vs YOLOv8n vs RT-DETR-L vs Florence-2 (used in this project)
+    - CLIP zero-shot posture classification
     """
     if img_rgb is None:
-        return None, pd.DataFrame(), "请先上传一张站立式办公桌照片。"
+        return None, pd.DataFrame(), "Please upload an image of a standing desk."
 
     os.makedirs(save_dir, exist_ok=True)
     rows = []
@@ -207,11 +207,11 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
     clip_md, r_clip = run_clip_zeroshot(img_rgb)
     rows.append(r_clip)
 
-    # 若传入主流程的 Florence-2 检测函数，直接测它并做成第 4 格
+    # If provided, benchmark the main pipeline's Florence-2 detector as the fourth panel.
     if florence_fn is not None:
         _reset_vram()
         t0 = time.perf_counter()
-        florence_boxes = florence_fn(img_rgb)  # 期望返回 dict: {label: [x1,y1,x2,y2]}
+        florence_boxes = florence_fn(img_rgb)  # Expected: {label: [x1, y1, x2, y2]}.
         latency_ms = round((time.perf_counter() - t0) * 1000, 1)
         vram_mb = _measure_vram_mb()
 
@@ -239,7 +239,7 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
     else:
         vis_florence = _draw_boxes(img_rgb, [], [], "Florence-2 (Connect in app.py)", (0, 230, 100))
 
-    # 拼成 2x2 四宫格对比图并保存为符合 CIS606 规定的 JPG (<= 1920x1080)
+    # Assemble a 2x2 comparison grid and save a CIS606-compliant JPG (<= 1920x1080).
     h, w = img_rgb.shape[:2]
     grid_top = np.hstack([vis_frcnn, vis_yolo])
     grid_bot = np.hstack([vis_rtdetr, vis_florence])
@@ -258,12 +258,13 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
     df.to_csv(csv_path, index=False)
 
     report_md = (
-        f"### 🔬 CLIP 零样本姿态分类结果（图像分类课对比组）\n{clip_md}\n\n"
-        f"> **为什么不直接用 CLIP 替代 ErgoVLM-Stand？**\n"
-        f"> CLIP 只能给出整张图的全局概率，无法定位站立桌/屏幕坐标，也无法算出颈部前倾角度或「抬高屏幕 +8 cm」的具体动作。\n\n"
+        f"### CLIP Zero-Shot Posture Classification (Image Classification Baseline)\n{clip_md}\n\n"
+        f"> **Why not use CLIP as a replacement for ErgoVLM-Stand?**\n"
+        f"> CLIP provides only whole-image probabilities. It cannot localize the standing desk or screen, "
+        f"estimate neck flexion, or recommend a specific adjustment such as raising the screen by 8 cm.\n\n"
         f"---\n"
-        f"✅ **已自动导出论文素材：**\n"
-        f"- 对比四宫格图（JPG, $\\le 1920\\times1080$）：`{jpg_path}`\n"
-        f"- 量化对比数据表（CSV）：`{csv_path}`"
+        f"✅ **Research artifacts exported automatically:**\n"
+        f"- 2x2 comparison grid (JPG, <= 1920 x 1080): `{jpg_path}`\n"
+        f"- Quantitative benchmark data (CSV): `{csv_path}`"
     )
     return grid, df, report_md

@@ -533,7 +533,7 @@ with gr.Blocks(
     )
 
     with gr.Tabs():
-        with gr.Tab("Tab 1: ErgoVLM-Stand 主流程 (Proposed System)"):
+        with gr.Tab("Tab 1: ErgoVLM-Stand Workflow (Proposed System)"):
             gr.Markdown(
                 "Step-by-step visual pipeline: **Input** -> "
                 "**Module A (RTMPose-m Kinematics)** -> "
@@ -614,29 +614,30 @@ with gr.Blocks(
                 queue=False,
             )
 
-        with gr.Tab("🔬 Tab 2: CIS606 课堂模型横向对比 (Model Benchmark)"):
+        with gr.Tab("Model Benchmark"):
             gr.Markdown(
-                "上传同一张站立办公桌图片，一键横向实测课堂所教的 "
+                "Upload the same standing-desk image to benchmark the course models "
                 "**Faster R-CNN / YOLOv8 / RT-DETR / CLIP** "
-                "与本专案采用的 **Florence-2**，自动输出四宫格对比图（JPG）与量化数据表（CSV）。"
+                "alongside **Florence-2**, used in this project. Export a 2x2 comparison grid (JPG) "
+                "and a quantitative results table (CSV)."
             )
             with gr.Row():
                 bench_img = gr.Image(
                     type="numpy",
-                    label="上传测试图片 (建议 30°–45° 侧拍站立办公桌)",
+                    label="Upload a test image (30°–45° oblique view recommended)",
                 )
                 bench_btn = gr.Button(
-                    "⚡ 运行 CIS606 课堂 5 模型横向实测", variant="primary"
+                    "Run Model Benchmark", variant="primary"
                 )
 
             bench_grid = gr.Image(
                 type="numpy",
-                label="四宫格视觉对比：Faster R-CNN vs YOLOv8 vs RT-DETR vs Florence-2 (Ours)",
+                label="Visual comparison grid: Faster R-CNN vs YOLOv8 vs RT-DETR vs Florence-2 (Ours)",
             )
             bench_table = gr.Dataframe(
-                label="量化对比数据表 (Latency / VRAM / 设备覆盖率 / 选型结论)"
+                label="Quantitative comparison (latency / VRAM / equipment coverage / verdict)"
             )
-            bench_md = gr.Markdown(label="CLIP 分类对比与导出路径")
+            bench_md = gr.Markdown(label="CLIP classification results and export paths")
 
             bench_btn.click(
                 fn=_run_bench_wrapper,
@@ -646,7 +647,7 @@ with gr.Blocks(
             )
 
 if __name__ == "__main__":
-    # 修復 Gradio + 新版 Pydantic 的 bool schema 相容問題
+    # Fix bool schema compatibility between Gradio and newer Pydantic versions.
     import gradio_client.utils as _gr_utils
 
     _orig_fn = _gr_utils._json_schema_to_python_type
