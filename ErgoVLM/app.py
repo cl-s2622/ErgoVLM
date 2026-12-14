@@ -678,14 +678,14 @@ def _run_batch_6cases_benchmark():
 
     out_dir = os.path.join(OUTPUT_DIR, "benchmark")
     os.makedirs(out_dir, exist_ok=True)
-    raw_csv = os.path.join(out_dir, "cis606_6case_raw.csv")
-    sum_csv = os.path.join(out_dir, "cis606_6case_summary.csv")
+    raw_csv = os.path.join(out_dir, "six_case_raw.csv")
+    sum_csv = os.path.join(out_dir, "six_case_summary.csv")
     raw_df.to_csv(raw_csv, index=False)
     summary_df.to_csv(sum_csv, index=False)
 
     md = (
         f"### Six-case batch benchmark completed ({len(all_rows)} standing-desk images)\n"
-        f"- **CIS606 benchmark summary table:** `{sum_csv}`\n"
+        f"- **Benchmark summary table:** `{sum_csv}`\n"
         f"- **Per-image raw records:** `{raw_csv}`\n"
         f"> **Key finding:** Across six camera angles and workstation types, closed-vocabulary "
         f"models (Faster R-CNN, YOLOv8, and RT-DETR) achieved no more than 50% average "
@@ -725,7 +725,6 @@ def _run_selected_coaching_comparison(case_selection):
 
 
 APP_CSS = """
-.gradio-container svg,
 footer svg,
 .gradio-container img[alt="logo"],
 footer img[alt="logo"] {
@@ -904,10 +903,12 @@ with gr.Blocks(
                         "Compare SegFormer-B0 vs. RTMPose-m", variant="primary"
                     )
                     gr.Markdown(
-                        "#### Segmentation mask vs. pose keypoints"
+                        "#### Segmentation mask vs. pose keypoints\n"
+                        "**Comparison image:** JPG, <= 1920 x 1080"
                     )
                     seg_out_img = gr.Image(
                         type="numpy",
+                        format="jpeg",
                         label="Segmentation mask vs. pose keypoints (JPG)",
                         show_label=False,
                     )
@@ -941,10 +942,12 @@ with gr.Blocks(
                         "Compare Module B Models on Selected Case", variant="primary"
                     )
                     gr.Markdown(
-                        "#### Faster R-CNN vs. YOLOv8 vs. RT-DETR vs. Florence-2"
+                        "#### Faster R-CNN vs. YOLOv8 vs. RT-DETR vs. Florence-2\n"
+                        "**Comparison image:** JPG, <= 1920 x 1080"
                     )
                     bench_grid = gr.Image(
                         type="numpy",
+                        format="jpeg",
                         label="Module B visual comparison grid",
                         show_label=False,
                     )

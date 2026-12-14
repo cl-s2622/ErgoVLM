@@ -144,11 +144,11 @@ def run_ultralytics_detector(img_rgb, model_type="yolo"):
 
 def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_standing_outputs/benchmark"):
     """
-    Run the CIS606 standalone vision model comparison:
+    Run the standalone vision model comparison:
     - Faster R-CNN vs YOLOv8n vs RT-DETR-L vs Florence-2 (used by the standalone system)
     """
     if img_rgb is None:
-        return None, pd.DataFrame(), "Select an image to benchmark the CIS606 vision system."
+        return None, pd.DataFrame(), "Select an image to benchmark the vision system."
 
     os.makedirs(save_dir, exist_ok=True)
     rows = []
@@ -213,10 +213,10 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
     df.to_csv(csv_path, index=False)
 
     report_md = (
-        f"**CIS606 standalone benchmark outputs:**\n"
+        f"**Standalone benchmark outputs:**\n"
         f"- 2x2 comparison grid (JPG, <= 1920 x 1080): `{jpg_path}`\n"
         f"- Vision and ergonomic telemetry data (CSV): `{csv_path}`\n\n"
-        f"### CIS606 standalone vision and ergonomic telemetry pipeline\n"
+        f"### Standalone vision and ergonomic telemetry pipeline\n"
         f"- **Module A — Posture Kinematics:** RTMPose-m supplies anatomical keypoints "
         f"for posture angles and the standalone system's ergonomic scoring rules.\n"
         f"- **Module B — Equipment Grounding:** Florence-2-base grounds workstation "
@@ -237,7 +237,7 @@ from transformers import SegformerImageProcessor, SegformerForSemanticSegmentati
 
 def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_outputs/benchmark"):
     """
-    Compare image segmentation with the CIS606 system's pose kinematics:
+    Compare image segmentation with the standalone system's pose kinematics:
     SegFormer-B0 (Semantic Mask) vs. RTMPose-m (Kinematics + RULA/REBA)
     """
     if img_rgb is None:
@@ -281,6 +281,14 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
     pose_vram = _measure_vram_mb()
 
     if kin_data is None:
+        gh, gw = vis_seg.shape[:2]
+        scale = min(1920 / gw, 1080 / gh, 1.0)
+        if scale < 1.0:
+            vis_seg = cv2.resize(
+                vis_seg,
+                (int(gw * scale), int(gh * scale)),
+                interpolation=cv2.INTER_AREA,
+            )
         return vis_seg, pd.DataFrame(), "RTMPose-m did not detect a person. Please choose an image with a clearly visible person."
 
     pose_title = (
@@ -310,7 +318,7 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
             "Verdict": "Rejected: Cannot compute joint biomechanics",
         },
         {
-            "Model": "RTMPose-m (CIS606 Kinematics)",
+            "Model": "RTMPose-m (Kinematics)",
             "Output Representation": "17 Anatomical 2D Keypoints",
             "Latency (ms)": pose_ms,
             "Peak VRAM (MB)": pose_vram,
@@ -325,7 +333,7 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
     comp_df.to_csv(csv_path, index=False)
 
     summary_md = (
-        f"### CIS606 Vision and Ergonomic Telemetry: Segmentation vs. Pose Kinematics\n"
+        f"### Vision and Ergonomic Telemetry: Segmentation vs. Pose Kinematics\n"
         f"- **SegFormer-B0** can segment people and desk outlines, but lacks anatomical keypoint coordinates "
         f"(ear, shoulder, hip, knee, ankle) needed to calculate RULA/REBA risk scores.\n"
         f"- **RTMPose-m (used by the standalone system)** provides joint angles in **`{pose_ms} ms`**, "
@@ -396,7 +404,7 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
             )
 
         axes[1].barh(models, vrams, color=colors)
-        axes[1].set_title("Peak GPU VRAM (MB) — Green = Selected in CIS606 System")
+        axes[1].set_title("Peak GPU VRAM (MB) — Green = Selected in Standalone System")
         axes[1].set_xlabel("Peak VRAM (MB)")
         axes[1].invert_yaxis()
         for i, v in enumerate(vrams):
@@ -416,7 +424,7 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
     chart_rgb = cv2.cvtColor(chart_bgr, cv2.COLOR_BGR2RGB)
 
     status_md = (
-        f"### Loaded `{len(all_df)}` CIS606 vision and ergonomic telemetry results\n"
+        f"### Loaded `{len(all_df)}` vision and ergonomic telemetry results\n"
         f"- **Green bars** indicate models used by the standalone system (`RTMPose-m` + `Florence-2`).\n"
         f"- **Dashboard benchmark chart:** `{chart_path}`"
     )
