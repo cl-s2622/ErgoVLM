@@ -14,6 +14,7 @@ from transformers import (
     AutoModelForImageTextToText,
     AutoProcessor,
 )
+from model_benchmark import run_course_model_benchmark
 
 # ==============================================================================
 # 0. Global environment settings (standing desk only)
@@ -502,84 +503,147 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline):
     )
 
 
+def _run_bench_wrapper(img_rgb):
+    if img_rgb is None:
+        return run_course_model_benchmark(img_rgb)
+
+    bgr_img = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR)
+    kin_data, _ = MOD_A.analyze(bgr_img)
+    if kin_data is None:
+        raise gr.Error("No person detected; Florence-2 benchmark requires pose keypoints.")
+
+    def florence_fn(image_rgb):
+        image_bgr = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
+        spatial_data, _ = MOD_B.ground_standing_desk(image_bgr, kin_data)
+        return {
+            f"{label} {index + 1}": box
+            for index, (label, box) in enumerate(
+                zip(spatial_data["labels"], spatial_data["bboxes"])
+            )
+        }
+
+    return run_course_model_benchmark(img_rgb, florence_fn=florence_fn)
+
+
 with gr.Blocks(
-    title="ErgoVLM-Stand: Standing Desk Ergonomics Studio",
-    theme=gr.themes.Soft(),
+    title="ErgoVLM-Stand | CIS606 Standing Desk Ergonomics & Model Benchmark"
 ) as demo:
     gr.Markdown(
-        "# ErgoVLM-Stand: Privacy-Preserving Standing-Desk Ergonomics Studio"
-    )
-    gr.Markdown(
-        "Step-by-step visual pipeline: **Input** -> "
-        "**Module A (RTMPose-m Kinematics)** -> "
-        "**Module B (Florence-2 Spatial Grounding)** -> "
-        "**Module C (3-Line Counterfactual SoM + SmolVLM-500M Coach)**"
+        "# 🧍 ErgoVLM-Stand: Standing-Desk Ergonomic Coaching & CIS606 Model Analysis"
     )
 
-    with gr.Row():
-        with gr.Column(scale=1):
-            inp_img = gr.Image(
-                type="numpy",
-                label="Step 1: Upload Standing-Desk Image (30°-45° Oblique)",
+    with gr.Tabs():
+        with gr.Tab("Tab 1: ErgoVLM-Stand 主流程 (Proposed System)"):
+            gr.Markdown(
+                "Step-by-step visual pipeline: **Input** -> "
+                "**Module A (RTMPose-m Kinematics)** -> "
+                "**Module B (Florence-2 Spatial Grounding)** -> "
+                "**Module C (3-Line Counterfactual SoM + SmolVLM-500M Coach)**"
+            )
+
+            with gr.Row():
+                with gr.Column(scale=1):
+                    inp_img = gr.Image(
+                        type="numpy",
+                        label="Step 1: Upload Standing-Desk Image (30°-45° Oblique)",
+                    )
+                    with gr.Row():
+                        ref_neck = gr.Slider(
+                            0,
+                            25,
+                            value=10.0,
+                            step=1.0,
+                            label="5s Calibration: Neutral Neck (°)",
+                        )
+                        ref_trunk = gr.Slider(
+                            0,
+                            20,
+                            value=5.0,
+                            step=1.0,
+                            label="5s Calibration: Neutral Trunk (°)",
+                        )
+                    run_base = gr.Checkbox(
+                        value=True,
+                        label="Compare with Ungrounded Baseline VLM",
+                    )
+                    btn = gr.Button("Run ErgoVLM-Stand Pipeline", variant="primary")
+                with gr.Column(scale=2):
+                    perf_out = gr.Markdown(
+                        "### Runtime, VRAM & Export Status\n*(Waiting for image...)*"
+                    )
+                    json_out = gr.Code(
+                        language="json",
+                        label="Verified Biomechanical & Spatial JSON "
+                        "(Injected to SmolVLM + Exported to CIS607)",
+                    )
+
+            gr.Markdown("### Step-by-Step Visual Previews")
+            with gr.Row():
+                out_skel = gr.Image(
+                    label="Step 2: Module A - Standing Kinematics (RTMPose-m)"
+                )
+                out_spa = gr.Image(
+                    label="Step 3: Module B - Equipment Grounding (Florence-2)"
+                )
+                out_som = gr.Image(
+                    label="Step 4: Module C1 - 3-Line Counterfactual SoM (Saved as JPG)"
+                )
+
+            gr.Markdown("### Step 5: Coaching Comparison (Baseline vs. Grounded ErgoVLM)")
+            with gr.Row():
+                out_base = gr.Textbox(
+                    label="Baseline (Ungrounded SmolVLM-500M)", lines=4
+                )
+                out_ergo = gr.Textbox(
+                    label="ErgoVLM-Stand Coach (Dual-Grounded + Consistency Gate)",
+                    lines=4,
+                )
+
+            btn.click(
+                fn=run_standing_ui,
+                inputs=[inp_img, ref_neck, ref_trunk, run_base],
+                outputs=[
+                    out_skel,
+                    out_spa,
+                    out_som,
+                    json_out,
+                    out_base,
+                    out_ergo,
+                    perf_out,
+                ],
+                queue=False,
+            )
+
+        with gr.Tab("🔬 Tab 2: CIS606 课堂模型横向对比 (Model Benchmark)"):
+            gr.Markdown(
+                "上传同一张站立办公桌图片，一键横向实测课堂所教的 "
+                "**Faster R-CNN / YOLOv8 / RT-DETR / CLIP** "
+                "与本专案采用的 **Florence-2**，自动输出四宫格对比图（JPG）与量化数据表（CSV）。"
             )
             with gr.Row():
-                ref_neck = gr.Slider(
-                    0, 25, value=10.0, step=1.0, label="5s Calibration: Neutral Neck (°)"
+                bench_img = gr.Image(
+                    type="numpy",
+                    label="上传测试图片 (建议 30°–45° 侧拍站立办公桌)",
                 )
-                ref_trunk = gr.Slider(
-                    0, 20, value=5.0, step=1.0, label="5s Calibration: Neutral Trunk (°)"
+                bench_btn = gr.Button(
+                    "⚡ 运行 CIS606 课堂 5 模型横向实测", variant="primary"
                 )
-            run_base = gr.Checkbox(
-                value=True,
-                label="Compare with Ungrounded Baseline VLM",
-            )
-            btn = gr.Button("Run ErgoVLM-Stand Pipeline", variant="primary")
-        with gr.Column(scale=2):
-            perf_out = gr.Markdown(
-                "### Runtime, VRAM & Export Status\n*(Waiting for image...)*"
-            )
-            json_out = gr.Code(
-                language="json",
-                label="Verified Biomechanical & Spatial JSON "
-                "(Injected to SmolVLM + Exported to CIS607)",
-            )
 
-    gr.Markdown("### Step-by-Step Visual Previews")
-    with gr.Row():
-        out_skel = gr.Image(
-            label="Step 2: Module A - Standing Kinematics (RTMPose-m)"
-        )
-        out_spa = gr.Image(
-            label="Step 3: Module B - Equipment Grounding (Florence-2)"
-        )
-        out_som = gr.Image(
-            label="Step 4: Module C1 - 3-Line Counterfactual SoM (Saved as JPG)"
-        )
+            bench_grid = gr.Image(
+                type="numpy",
+                label="四宫格视觉对比：Faster R-CNN vs YOLOv8 vs RT-DETR vs Florence-2 (Ours)",
+            )
+            bench_table = gr.Dataframe(
+                label="量化对比数据表 (Latency / VRAM / 设备覆盖率 / 选型结论)"
+            )
+            bench_md = gr.Markdown(label="CLIP 分类对比与导出路径")
 
-    gr.Markdown("### Step 5: Coaching Comparison (Baseline vs. Grounded ErgoVLM)")
-    with gr.Row():
-        out_base = gr.Textbox(
-            label="Baseline (Ungrounded SmolVLM-500M)", lines=4
-        )
-        out_ergo = gr.Textbox(
-            label="ErgoVLM-Stand Coach (Dual-Grounded + Consistency Gate)",
-            lines=4,
-        )
-
-    btn.click(
-        fn=run_standing_ui,
-        inputs=[inp_img, ref_neck, ref_trunk, run_base],
-        outputs=[
-            out_skel,
-            out_spa,
-            out_som,
-            json_out,
-            out_base,
-            out_ergo,
-            perf_out,
-        ],
-        queue=False,
-    )
+            bench_btn.click(
+                fn=_run_bench_wrapper,
+                inputs=[bench_img],
+                outputs=[bench_grid, bench_table, bench_md],
+                queue=False,
+            )
 
 if __name__ == "__main__":
     # 修復 Gradio + 新版 Pydantic 的 bool schema 相容問題
