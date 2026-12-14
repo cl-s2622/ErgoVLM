@@ -1,4 +1,5 @@
 import json
+import html
 import os
 import re
 import threading
@@ -210,6 +211,11 @@ class StandingKinematicModuleA:
             "rula_score": min(rula, 7),
             "reba_score": min(reba, 15),
             "key_joints": pts,
+            "keypoint_confidence": {
+                "ear": float(sc[idx[0]]),
+                "wrist": float(sc[idx[3]]),
+                "eye": float(sc[idx[7]]),
+            },
         }
         return kin_data, skel_vis
 
@@ -217,6 +223,26 @@ class StandingKinematicModuleA:
 # ==============================================================================
 # 2. Module B: standing-desk spatial grounding (Florence-2-base)
 # ==============================================================================
+def _select_active_display(displays, wrist_xy):
+    if not displays:
+        return None
+    if wrist_xy is None:
+        return displays[0]
+
+    wrist_x, wrist_y = float(wrist_xy[0]), float(wrist_xy[1])
+    return min(
+        displays,
+        key=lambda display: (
+            0.5 * (display[0][0] + display[0][2]) - wrist_x
+        )
+        ** 2
+        + (
+            0.5 * (display[0][1] + display[0][3]) - wrist_y
+        )
+        ** 2,
+    )
+
+
 class StandingSpatialModuleB:
     def __init__(self, model_id="microsoft/Florence-2-base"):
         self.model_id = model_id
@@ -272,21 +298,33 @@ class StandingSpatialModuleB:
         )
         grounding = parsed.get(task_prompt, {"bboxes": [], "labels": []})
 
-        eye_y = kin_data["key_joints"]["eye"][1]
+        eye_y = float(kin_data["key_joints"]["eye"][1])
+        ear_y = float(kin_data["key_joints"]["ear"][1])
         elbow_y = kin_data["key_joints"]["elbow"][1]
         img_h = pil_img.height
+        eye_conf = kin_data.get("keypoint_confidence", {}).get("eye", 0.0)
+        if eye_conf >= 0.5:
+            ref_eye_y = eye_y
+            view_note = ""
+        else:
+            ref_eye_y = ear_y
+            view_note = "rear-oblique (eye level estimated from ear)"
 
         monitor_status, desk_status, mat_detected = "not_detected", "not_detected", False
         spatial_vis = bgr_img.copy()
         filtered_boxes, filtered_labels = [], []
+        displays = []
         image_area = max(pil_img.width * pil_img.height, 1)
 
-        for i, (box, lbl) in enumerate(
-            zip(grounding["bboxes"], grounding["labels"])
-        ):
+        for box, lbl in zip(grounding["bboxes"], grounding["labels"]):
             x1, y1, x2, y2 = map(int, box)
             box_area_ratio = max(0, x2 - x1) * max(0, y2 - y1) / image_area
             if box_area_ratio < 0.005 or box_area_ratio > 0.85:
+                continue
+            if (
+                lbl.strip().lower() in {"monitor screen", "laptop", "keyboard"}
+                and box_area_ratio > 0.45
+            ):
                 continue
             filtered_boxes.append([x1, y1, x2, y2])
             filtered_labels.append(lbl)
@@ -294,7 +332,7 @@ class StandingSpatialModuleB:
             cv2.rectangle(spatial_vis, (x1, y1), (x2, y2), (255, 165, 0), 2)
             cv2.putText(
                 spatial_vis,
-                f"[{lbl[:1].upper()}{i + 1}] {lbl}",
+                f"[{lbl[:1].upper()}{len(filtered_labels)}] {lbl}",
                 (x1, max(y1 - 8, 15)),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.55,
@@ -302,11 +340,11 @@ class StandingSpatialModuleB:
                 2,
             )
 
-            if "monitor" in lbl_l or "laptop" in lbl_l:
-                offset = (y1 - eye_y) / max(img_h, 1)
-                monitor_status = (
-                    "too_low" if offset > 0.08 else ("too_high" if offset < -0.08 else "optimal")
-                )
+            if any(
+                term in lbl_l for term in ("monitor", "laptop", "screen", "display")
+            ):
+                display_tag = f"[{lbl[:1].upper()}{len(filtered_labels)}] {lbl}"
+                displays.append(([x1, y1, x2, y2], lbl, display_tag))
             elif "desk" in lbl_l or "keyboard" in lbl_l:
                 d_off = (y1 - elbow_y) / max(img_h, 1)
                 desk_status = (
@@ -315,35 +353,94 @@ class StandingSpatialModuleB:
             elif "mat" in lbl_l:
                 mat_detected = True
 
+        wrist_xy = kin_data["key_joints"].get("wrist")
+        active_display = _select_active_display(displays, wrist_xy)
+        if active_display is None:
+            active_display_box, active_display_label, active_display_tag = (
+                None,
+                None,
+                None,
+            )
+        else:
+            active_display_box, active_display_label, active_display_tag = active_display
+
+        display_top_y = active_display_box[1] if active_display_box else None
+        screen_too_low = (
+            display_top_y is not None
+            and display_top_y - ref_eye_y > 0.05 * img_h
+        )
+        if display_top_y is not None:
+            offset = (display_top_y - ref_eye_y) / max(img_h, 1)
+            monitor_status = (
+                "too_low" if offset > 0.08 else ("too_high" if offset < -0.08 else "optimal")
+            )
+
         return {
             "bboxes": filtered_boxes,
             "labels": filtered_labels,
             "monitor_alignment": monitor_status,
             "standing_desk_height": desk_status,
             "anti_fatigue_mat": "present" if mat_detected else "not_detected",
+            "display_top_y": display_top_y,
+            "eye_y": eye_y,
+            "ref_eye_y": ref_eye_y,
+            "view_note": view_note,
+            "image_height": img_h,
+            "screen_too_low": screen_too_low,
+            "display_count": len(displays),
+            "active_display_label": active_display_label,
+            "active_display_tag": active_display_tag,
         }, spatial_vis
 
 
 # ==============================================================================
 # 3. Module C1: standing counterfactual Set-of-Mark overlay
 # ==============================================================================
+def _draw_text_with_background(
+    image, text, origin, color, font_scale=0.55, thickness=2
+):
+    height, width = image.shape[:2]
+    (text_width, text_height), baseline = cv2.getTextSize(
+        text, cv2.FONT_HERSHEY_SIMPLEX, font_scale, thickness
+    )
+    padding = 4
+    x = max(
+        0,
+        min(int(origin[0]), max(0, width - text_width - padding * 2)),
+    )
+    y = max(
+        text_height + padding,
+        min(int(origin[1]), height - baseline - padding),
+    )
+    x0, y0 = max(0, x - padding), max(0, y - text_height - padding)
+    x1 = min(width, x + text_width + padding)
+    y1 = min(height, y + baseline + padding)
+    roi = image[y0:y1, x0:x1]
+    dark = np.full_like(roi, (18, 18, 18))
+    cv2.addWeighted(dark, 0.72, roi, 0.28, 0, roi)
+    cv2.putText(
+        image,
+        text,
+        (x, y),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        font_scale,
+        color,
+        thickness,
+    )
+
+
 def draw_standing_counterfactual_som(bgr_img, kin_data, spatial_data):
     vis = bgr_img.copy()
     h, w = vis.shape[:2]
+    equipment_labels = []
 
     for i, (box, lbl) in enumerate(
         zip(spatial_data["bboxes"], spatial_data["labels"])
     ):
         x1, y1, x2, y2 = map(int, box)
         cv2.rectangle(vis, (x1, y1), (x2, y2), (255, 165, 0), 2)
-        cv2.putText(
-            vis,
-            f"[{lbl[:1].upper()}{i + 1}] {lbl}",
-            (x1, max(y1 - 8, 15)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.55,
-            (255, 165, 0),
-            2,
+        equipment_labels.append(
+            (f"[{lbl[:1].upper()}{i + 1}] {lbl}", (x1, max(y1 - 8, 48)))
         )
 
     pts = {
@@ -357,24 +454,12 @@ def draw_standing_counterfactual_som(bgr_img, kin_data, spatial_data):
     cv2.line(vis, pts["shoulder"], pts["elbow"], (255, 255, 0), 4)
     cv2.line(vis, pts["elbow"], pts["wrist"], (255, 255, 0), 4)
 
-    def _dashed_h(y, label):
+    def _dashed_h(y):
         for x in range(0, w, 20):
             cv2.line(vis, (x, y), (min(x + 10, w), y), (0, 255, 0), 3)
-        cv2.putText(
-            vis,
-            label,
-            (10, max(y - 8, 20)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.55,
-            (0, 255, 0),
-            2,
-        )
 
-    _dashed_h(pts["eye"][1], "Target 1: Ideal Eye-Level (Monitor Top)")
-    _dashed_h(
-        pts["elbow"][1],
-        "Target 2: Ideal Standing-Desk Surface (Elbow 90 deg)",
-    )
+    _dashed_h(pts["eye"][1])
+    _dashed_h(pts["elbow"][1])
 
     plumb_x = pts["hip"][0]
     for y in range(
@@ -383,16 +468,6 @@ def draw_standing_counterfactual_som(bgr_img, kin_data, spatial_data):
         20,
     ):
         cv2.line(vis, (plumb_x, y), (plumb_x, min(y + 10, h)), (0, 255, 0), 3)
-    cv2.putText(
-        vis,
-        "Target 3: Plumb Line",
-        (plumb_x + 8, max(pts["ear"][1], 45)),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.5,
-        (0, 255, 0),
-        2,
-    )
-
     for point in pts.values():
         cv2.circle(vis, point, 9, (0, 0, 0), -1)
         cv2.circle(vis, point, 6, (255, 255, 255), -1)
@@ -404,6 +479,29 @@ def draw_standing_counterfactual_som(bgr_img, kin_data, spatial_data):
     cv2.rectangle(vis, (0, 0), (w, 36), (20, 20, 20), -1)
     cv2.putText(
         vis, banner, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (255, 255, 255), 2
+    )
+
+    for label, origin in equipment_labels:
+        _draw_text_with_background(vis, label, origin, (255, 165, 0))
+
+    target_1_y = min(h - 8, max(52, pts["eye"][1] - 8))
+    target_2_y = min(h - 8, max(80, pts["elbow"][1] - 8))
+    if target_2_y - target_1_y < 24:
+        target_2_y = min(h - 8, target_1_y + 24)
+        if target_2_y - target_1_y < 24:
+            target_1_y = max(52, target_2_y - 24)
+    _draw_text_with_background(vis, "Target 1", (12, target_1_y), (0, 255, 0))
+    _draw_text_with_background(vis, "Target 2", (12, target_2_y), (0, 255, 0))
+
+    (target_3_width, _), _ = cv2.getTextSize(
+        "Target 3", cv2.FONT_HERSHEY_SIMPLEX, 0.55, 2
+    )
+    target_3_x = min(max(plumb_x + 8, 12), w - target_3_width - 8)
+    _draw_text_with_background(
+        vis,
+        "Target 3",
+        (target_3_x, max(52, pts["ear"][1] - 8)),
+        (0, 255, 0),
     )
     return vis
 
@@ -488,6 +586,57 @@ def consistency_gate_and_coach(
     is_banner_echo = lower.startswith("standing desk |") or bool(
         re.fullmatch(r"(\[[A-Z]\d+\][^\n,.]*[,.\s]*)+", text_clean)
     )
+    display_top_y = kin.get("display_top_y")
+    eye_y = kin.get("ref_eye_y", kin.get("eye_y"))
+    image_height = kin.get("image_height")
+    view_note = kin.get("view_note", "")
+    tags = [str(tag).strip().lower() for tag in (equip_tags or []) if str(tag).strip()]
+    display_tags = [
+        tag
+        for tag in tags
+        if any(term in tag for term in ("monitor", "screen", "laptop", "display"))
+    ]
+    display_count = int(kin.get("display_count", len(display_tags)))
+    active_display_label = str(kin.get("active_display_label") or "").lower()
+    active_display_name = (
+        "laptop" if "laptop" in active_display_label else "monitor"
+    )
+    eye_note = (
+        " (rear-oblique view: eye level estimated from ear landmark)"
+        if view_note
+        else ""
+    )
+    screen_too_low = (
+        display_top_y is not None
+        and eye_y is not None
+        and image_height is not None
+        and float(display_top_y) > float(eye_y) + 0.05 * float(image_height)
+    )
+    display_raise_phrases = (
+        "raise the monitor",
+        "raise your monitor",
+        "raise the laptop",
+        "raise your laptop",
+        "raise the display",
+        "raise your display",
+        "raise the screen",
+        "raise your screen",
+        "elevate the monitor",
+        "elevate the laptop",
+        "elevate the display",
+        "elevate the screen",
+        "move the display higher",
+        "move the screen higher",
+        "shift primary viewing",
+        "raise the active laptop",
+        "raise the active monitor",
+    )
+    recommends_display_raise = any(phrase in lower for phrase in display_raise_phrases)
+    if screen_too_low and display_count >= 2:
+        recommends_display_raise = (
+            "shift primary viewing" in lower
+            or f"raise the active {active_display_name}" in lower
+        )
 
     flags = []
     if has_sitting_hallucination:
@@ -498,6 +647,8 @@ def consistency_gate_and_coach(
         flags.append("NO_ACTION_VERB")
     if is_banner_echo:
         flags.append("OCR_BANNER_ECHO")
+    if screen_too_low and not recommends_display_raise:
+        flags.append("DISPLAY_TOO_LOW_UNADDRESSED")
 
     if kin.get("monitor_alignment") == "too_low" and (
         "lower the monitor" in lower or "monitor is too high" in lower
@@ -508,10 +659,30 @@ def consistency_gate_and_coach(
     ):
         flags.append("DESK_HEIGHT_CONTRADICTION")
     neck = float(kin.get("neck_angle_deg", kin.get("neck_flexion_deg", 0.0)))
+    joints = kin.get("key_joints", {})
+    wrist = joints.get("wrist")
+    elbow = joints.get("elbow")
+    wrist_y = float(wrist[1]) if wrist is not None else None
+    elbow_y = float(elbow[1]) if elbow is not None else None
+    wrists_above_elbows = (
+        wrist_y is not None and elbow_y is not None and wrist_y < elbow_y
+    )
     if neck > 20 and ("good neck posture" in lower or "neutral neck" in lower):
         flags.append("NECK_HALLUCINATION")
+    lower_surface_phrases = (
+        "lower the desk",
+        "lower the work surface",
+        "lower the standing desk",
+        "lower the desk surface",
+    )
+    if wrists_above_elbows and not any(
+        phrase in lower for phrase in lower_surface_phrases
+    ):
+        flags.append("WRISTS_ABOVE_ELBOWS_UNADDRESSED")
 
     if not flags:
+        if screen_too_low:
+            return "PASS (DISPLAY_TOO_LOW_ACKNOWLEDGED)", text_clean
         return "PASS", text_clean
 
     rula = int(kin.get("rula_score", 1))
@@ -519,7 +690,6 @@ def consistency_gate_and_coach(
     trunk = float(kin.get("trunk_angle_deg", 0.0))
     knee_status = kin.get("knee_status", "occluded_by_desk")
     hip_shift = kin.get("weight_shift", kin.get("hip_shift_status", "balanced"))
-    tags = [str(tag).strip().lower() for tag in (equip_tags or []) if str(tag).strip()]
     has_display = any(
         any(term in tag for term in ("monitor", "screen", "laptop", "display"))
         for tag in tags
@@ -540,20 +710,35 @@ def consistency_gate_and_coach(
     equipment_text = ", ".join(grounded_items) if grounded_items else "none detected"
 
     tips = []
-    if neck > 20:
+    if display_count >= 2 and screen_too_low:
+        tips.append(
+            f"1. Shift primary viewing to an eye-level monitor, if present, or raise "
+            f"the active {active_display_name}{eye_note}: Multiple displays were "
+            f"detected and the active screen sits below eye level "
+            f"(neck angle: {neck:.1f}°)."
+        )
+    elif neck > 20:
         if has_display:
             display_tip = (
-                f"1. Raise the grounded display to eye level; measured neck angle is "
-                f"{neck:.1f}°. If needed, place the detected laptop/monitor on a riser."
+                f"1. Raise the grounded laptop/monitor to Target 1 (Eye-Level); "
+                f"measured neck angle is {neck:.1f}°{eye_note}."
             )
             if has_keyboard:
-                display_tip += " Use the grounded keyboard separately."
+                display_tip += " Use an external keyboard separately."
             tips.append(display_tip)
         else:
             tips.append(
                 f"1. Adjust your viewing position to reduce the measured {neck:.1f}° "
                 "neck angle; keep the screen near eye level."
             )
+    elif screen_too_low and has_display:
+        display_tip = (
+            "1. Raise the grounded laptop/monitor to Target 1 (Eye-Level); "
+            f"its top edge is more than 5% of the image height below your eye level{eye_note}."
+        )
+        if has_keyboard:
+            display_tip += " Use an external keyboard separately."
+        tips.append(display_tip)
     elif neck > 10:
         if has_display:
             tips.append(
@@ -565,13 +750,26 @@ def consistency_gate_and_coach(
                 f"1. Adjust your viewing direction toward eye level; measured neck angle "
                 f"is {neck:.1f}°."
             )
+    elif has_display:
+        tips.append(
+            f"1. Keep the grounded display top near eye level; measured neck angle is {neck:.1f}°."
+        )
     else:
         tips.append(
             f"1. Keep your head near neutral; measured neck angle is {neck:.1f}°."
         )
 
     desk_status = kin.get("standing_desk_height", "not_detected")
-    if desk_status == "too_low" and has_work_surface:
+    if wrists_above_elbows:
+        work_surface = (
+            "the grounded work surface"
+            if has_work_surface
+            else "the work surface, if present"
+        )
+        tips.append(
+            f"2. Lower {work_surface}; Module A measured the wrist above the elbow."
+        )
+    elif desk_status == "too_low" and has_work_surface:
         tips.append(
             "2. Raise the grounded work surface toward elbow height so your forearms "
             "can rest near horizontal."
@@ -630,8 +828,56 @@ def consistency_gate_and_coach(
         f"Grounded Coaching Plan ({reason}; project heuristic, not a clinical assessment)\n"
         f"Neck: {neck:.1f}° | Trunk: {trunk:.1f}° | RULA: {rula}/7 | REBA: {reba}/15\n"
         f"Module B grounded equipment: {equipment_text}"
+        + (f"\nView note: {view_note}" if view_note else "")
     )
     return f"FALLBACK ({', '.join(flags)})", header + "\n" + "\n".join(tips)
+
+
+def _build_risk_status_html(metrics: dict) -> str:
+    rula = int(metrics.get("rula_score", 1))
+    reba = int(metrics.get("reba_score", 1))
+    if rula >= 5 or reba >= 5:
+        risk_label, background, foreground = "HIGH RISK", "#7f1d1d", "#fecaca"
+    elif 3 <= rula <= 4:
+        risk_label, background, foreground = (
+            "MODERATE RISK",
+            "#78350f",
+            "#fde68a",
+        )
+    else:
+        risk_label, background, foreground = "LOW RISK", "#14532d", "#bbf7d0"
+
+    view = "Rear-Oblique" if metrics.get("view_note") else "Side"
+    legs = (
+        "Full-Body"
+        if metrics.get("knee_status") != "occluded_by_desk"
+        else "Occluded"
+    )
+    active_display = metrics.get("active_display_tag") or "Not detected"
+    gate_status = str(metrics.get("consistency_gate") or "FALLBACK")
+    gate = "PASS" if gate_status.startswith("PASS") else "FALLBACK"
+    chip_style = (
+        "padding:5px 9px;border-radius:999px;background:#1f2937;"
+        "color:#f3f4f6;font-size:12px"
+    )
+    chips = [
+        f"View: {view}",
+        f"Legs: {legs}",
+        f"Active Display: {active_display}",
+        f"Consistency Gate: {gate}",
+    ]
+    return (
+        '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;'
+        'margin:0 0 8px 0">'
+        f'<span style="padding:6px 11px;border-radius:999px;'
+        f'background:{background};color:{foreground};font-weight:700;'
+        f'font-size:12px">{risk_label} · RULA {rula}/7 · REBA {reba}/15</span>'
+        + "".join(
+            f'<span style="{chip_style}">{html.escape(chip)}</span>'
+            for chip in chips
+        )
+        + "</div>"
+    )
 
 
 # ==============================================================================
@@ -686,6 +932,12 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline, progress=None)
         "monitor_alignment": spa["monitor_alignment"],
         "standing_desk_height": spa["standing_desk_height"],
         "anti_fatigue_mat": spa["anti_fatigue_mat"],
+        "grounded_equipment": spa["labels"],
+        "active_display": spa["active_display_label"],
+        "active_display_tag": spa["active_display_tag"],
+        "display_count": spa["display_count"],
+        "screen_too_low": spa["screen_too_low"],
+        "view_note": spa["view_note"],
     }
 
     pil_orig = Image.fromarray(input_rgb)
@@ -703,7 +955,8 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline, progress=None)
     gate_status, ergovlm_text = consistency_gate_and_coach(
         ergovlm_text, {**kin, **spa}, spa.get("labels", [])
     )
-    is_consistent = gate_status == "PASS"
+    ergo_json["consistency_gate"] = gate_status
+    is_consistent = gate_status.startswith("PASS")
 
     latency_ms = round((time.time() - t0) * 1000, 1)
     peak_vram = (
@@ -927,11 +1180,13 @@ def _run_selected_coaching_comparison(
     ) = run_standing_ui(image_rgb, 10.0, 5.0, True, progress=progress)
     if spatial_image is None or som_image is None:
         raise gr.Error(json_or_error or "The Module C comparison could not be completed.")
+    risk_status_html = _build_risk_status_html(json.loads(json_or_error))
     return (
         f"### Case Study: {caption}",
         spatial_image,
         som_image,
         baseline_text,
+        risk_status_html,
         grounded_text,
         perf_md,
     )
@@ -1230,17 +1485,25 @@ with gr.Blocks(
                                 label="Set-of-Mark posture overlay",
                                 show_label=False,
                             )
+                    gr.Markdown(
+                        "**Counterfactual Targets:** `Target 1` = Ideal Eye-Level "
+                        "(Monitor Top) · `Target 2` = Ideal Standing-Desk Surface "
+                        "(90° Elbow) · `Target 3` = Vertical "
+                        "Ear–Shoulder–Hip–Ankle Plumb Line."
+                    )
                     with gr.Row():
                         baseline_out = gr.Textbox(
                             label="Ungrounded SmolVLM-500M baseline",
                             lines=5,
                             interactive=False,
                         )
-                        grounded_out = gr.Textbox(
-                            label="Grounded Ergo-Stand coach",
-                            lines=5,
-                            interactive=False,
-                        )
+                        with gr.Column():
+                            coaching_risk_status = gr.HTML()
+                            grounded_out = gr.Textbox(
+                                label="Grounded Ergo-Stand coach",
+                                lines=5,
+                                interactive=False,
+                            )
                     coaching_perf_md = gr.Markdown()
 
                     coaching_btn.click(
@@ -1251,6 +1514,7 @@ with gr.Blocks(
                             coaching_spatial_img,
                             coaching_som_img,
                             baseline_out,
+                            coaching_risk_status,
                             grounded_out,
                             coaching_perf_md,
                         ],
