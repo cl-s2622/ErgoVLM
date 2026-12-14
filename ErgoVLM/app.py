@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 import time
 
 import cv2
@@ -217,38 +218,53 @@ class StandingKinematicModuleA:
 # ==============================================================================
 class StandingSpatialModuleB:
     def __init__(self, model_id="microsoft/Florence-2-base"):
-        self.processor = AutoProcessor.from_pretrained(
-            model_id, trust_remote_code=True
-        )
-        self.model = AutoModelForCausalLM.from_pretrained(
-            model_id, torch_dtype=DTYPE, trust_remote_code=True
-        ).to(DEVICE).eval()
+        self.model_id = model_id
+        self.processor = None
+        self.model = None
+        self._load_lock = threading.Lock()
+
+    def _ensure_loaded(self):
+        if self.processor is not None and self.model is not None:
+            return self.processor, self.model
+
+        with self._load_lock:
+            if self.processor is None or self.model is None:
+                processor = AutoProcessor.from_pretrained(
+                    self.model_id, trust_remote_code=True
+                )
+                model = AutoModelForCausalLM.from_pretrained(
+                    self.model_id, torch_dtype=DTYPE, trust_remote_code=True
+                ).to(DEVICE).eval()
+                self.processor, self.model = processor, model
+
+        return self.processor, self.model
 
     @torch.no_grad()
     def ground_standing_desk(self, bgr_img, kin_data):
+        processor, model = self._ensure_loaded()
         pil_img = Image.fromarray(cv2.cvtColor(bgr_img, cv2.COLOR_BGR2RGB))
         task_prompt = "<CAPTION_TO_PHRASE_GROUNDING>"
         text_input = (
             "person. monitor screen. laptop. standing desk converter. "
             "wooden desk riser. desk. keyboard."
         )
-        inputs = self.processor(
+        inputs = processor(
             text=task_prompt + text_input,
             images=pil_img,
             return_tensors="pt",
         ).to(DEVICE)
         inputs["pixel_values"] = inputs["pixel_values"].to(dtype=DTYPE)
 
-        gen_ids = self.model.generate(
+        gen_ids = model.generate(
             input_ids=inputs["input_ids"],
             pixel_values=inputs["pixel_values"],
             max_new_tokens=256,
             num_beams=3,
         )
-        gen_text = self.processor.batch_decode(
+        gen_text = processor.batch_decode(
             gen_ids, skip_special_tokens=False
         )[0]
-        parsed = self.processor.post_process_generation(
+        parsed = processor.post_process_generation(
             gen_text,
             task=task_prompt,
             image_size=(pil_img.width, pil_img.height),
@@ -463,13 +479,13 @@ class StandingCoachModuleC:
 # 5. Load models and build the Gradio step-preview interface
 # ==============================================================================
 print(
-    "[INIT] Loading Ergo-Stand models "
-    "(RTMPose-m + Florence-2-base + SmolVLM-500M)..."
+    "[INIT] Loading RTMPose-m and SmolVLM-500M; "
+    "Florence-2-base will load on first Module B request..."
 )
 MOD_A = StandingKinematicModuleA()
 MOD_B = StandingSpatialModuleB()
 MOD_C = StandingCoachModuleC()
-print("[INIT] All models loaded successfully!")
+print("[INIT] Core models loaded. Florence-2-base is deferred.")
 
 
 def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline):
@@ -631,20 +647,41 @@ def _run_selected_benchmark(case_selection):
 def _run_batch_6cases_benchmark():
     """Run six vision and ergonomic telemetry cases and export a summary CSV."""
     all_rows = []
+    failures = []
+    required_columns = {
+        "Model",
+        "Latency (ms)",
+        "Peak VRAM (MB)",
+        "Ergo Coverage",
+    }
+
     for image_path, caption in BENCHMARK_CASE_STUDIES:
         if not os.path.isfile(image_path):
+            failures.append(f"- {caption}: image file not found (`{image_path}`).")
             continue
-        with Image.open(image_path) as img:
-            img_rgb = np.asarray(img.convert("RGB"))
         try:
+            with Image.open(image_path) as img:
+                img_rgb = np.asarray(img.convert("RGB"))
             _, df_case, _, _ = _run_bench_wrapper(img_rgb)
-            df_case["Case"] = caption
-            all_rows.append(df_case)
-        except Exception as e:
-            print(f"[WARN] Skipped {caption}: {e}")
+            if df_case is None or df_case.empty:
+                raise ValueError("the benchmark returned no model results")
+            missing_columns = required_columns.difference(df_case.columns)
+            if missing_columns:
+                raise ValueError(
+                    "the benchmark result is missing columns: "
+                    + ", ".join(sorted(missing_columns))
+                )
+            case_df = df_case.copy()
+            case_df["Case"] = caption
+            all_rows.append(case_df)
+        except Exception as exc:
+            failures.append(f"- {caption}: {type(exc).__name__}: {exc}")
 
     if not all_rows:
-        return pd.DataFrame(), "No case-study images could be read. Check `sample_images/`."
+        md = "No Module B benchmark results were produced; no summary CSV was written."
+        if failures:
+            md += "\n\n**Case failures:**\n" + "\n".join(failures)
+        return pd.DataFrame(), md, None
 
     raw_df = pd.concat(all_rows, ignore_index=True)
 
@@ -684,15 +721,15 @@ def _run_batch_6cases_benchmark():
     summary_df.to_csv(sum_csv, index=False)
 
     md = (
-        f"### Six-case batch benchmark completed ({len(all_rows)} standing-desk images)\n"
+        f"### Module B batch benchmark completed ({len(all_rows)} case(s))\n"
         f"- **Benchmark summary table:** `{sum_csv}`\n"
         f"- **Per-image raw records:** `{raw_csv}`\n"
-        f"> **Key finding:** Across six camera angles and workstation types, closed-vocabulary "
-        f"models (Faster R-CNN, YOLOv8, and RT-DETR) achieved no more than 50% average "
-        f"equipment coverage and often misclassified desktop standing-desk converters as "
-        f"`chair`. Florence-2 showed more consistent open-vocabulary generalization."
+        f"> **Summary:** Mean and standard deviation are calculated from the "
+        f"{len(all_rows)} completed case(s); VRAM reports the maximum observed per model."
     )
-    return summary_df, md
+    if failures:
+        md += "\n\n**Cases not included in the summary:**\n" + "\n".join(failures)
+    return summary_df, md, sum_csv
 
 
 def _run_selected_seg_vs_pose(case_selection):
@@ -982,11 +1019,14 @@ with gr.Blocks(
                         label="Module B multi-case summary CSV"
                     )
                     batch_md = gr.Markdown()
+                    batch_csv = gr.DownloadButton(
+                        "Download Module B summary CSV"
+                    )
 
                     batch_btn.click(
                         fn=_run_batch_6cases_benchmark,
                         inputs=[],
-                        outputs=[batch_table, batch_md],
+                        outputs=[batch_table, batch_md, batch_csv],
                         queue=False,
                     )
 
