@@ -44,7 +44,7 @@ each image at or below 1920x1080 and ensure you have permission to use it.
 
 ## Outputs and privacy
 
-Analysis images and the CIS607 CSV are written to
+Analysis images and the Machine Learning CSV are written to
 `ergovlm_standing_outputs/`, which is excluded by `.gitignore`. Model weights
 are downloaded to the Hugging Face cache rather than this source directory.
 The app sends image inputs to local model inference; no public Gradio link is

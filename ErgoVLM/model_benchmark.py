@@ -268,3 +268,163 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
         f"- Quantitative benchmark data (CSV): `{csv_path}`"
     )
     return grid, df, report_md
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from transformers import SegformerImageProcessor, SegformerForSemanticSegmentation
+
+
+def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_outputs/benchmark"):
+    """
+    課堂模型對比（圖像分割課 vs. 本專案骨架運動學）：
+    SegFormer-B0 (Semantic Mask) vs. RTMPose-m (Kinematics + RULA/REBA)
+    """
+    if img_rgb is None:
+        return None, pd.DataFrame(), "請先上傳一張站立式辦公桌圖片。"
+
+    os.makedirs(save_dir, exist_ok=True)
+
+    # 1. 跑 SegFormer-B0 (圖像分割課)
+    _reset_vram()
+    model_id = "nvidia/segformer-b0-finetuned-ade-512-512"
+    processor = SegformerImageProcessor.from_pretrained(model_id)
+    model = SegformerForSemanticSegmentation.from_pretrained(model_id).to(DEVICE).eval()
+
+    pil_img = Image.fromarray(img_rgb)
+    inputs = processor(images=pil_img, return_tensors="pt").to(DEVICE)
+
+    t0 = time.perf_counter()
+    with torch.no_grad():
+        outputs = model(**inputs)
+        logits = torch.nn.functional.interpolate(
+            outputs.logits, size=img_rgb.shape[:2], mode="bilinear", align_corners=False
+        )
+        seg_map = logits.argmax(dim=1)[0].cpu().numpy()
+    seg_ms = round((time.perf_counter() - t0) * 1000, 1)
+    seg_vram = _measure_vram_mb()
+
+    overlay = img_rgb.copy()
+    person_mask = (seg_map == 12)
+    desk_mask = (seg_map == 15) | (seg_map == 33)
+    overlay[person_mask] = (overlay[person_mask] * 0.5 + np.array([0, 220, 255]) * 0.5).astype(np.uint8)
+    overlay[desk_mask] = (overlay[desk_mask] * 0.5 + np.array([255, 200, 0]) * 0.5).astype(np.uint8)
+    vis_seg = _draw_boxes(overlay, [], [], f"SegFormer-B0 Mask ({seg_ms}ms) - No Joint Angles", (0, 220, 255))
+
+    del model, processor
+    _reset_vram()
+
+    # 2. 跑 RTMPose-m (本專案 Module A)
+    t1 = time.perf_counter()
+    kin_data, skel_rgb = rtmpose_fn(img_rgb)
+    pose_ms = round((time.perf_counter() - t1) * 1000, 1)
+    pose_vram = _measure_vram_mb()
+
+    if kin_data is None:
+        return vis_seg, pd.DataFrame(), "RTMPose-m 未偵測到人體，請換一張人物較完整的照片。"
+
+    pose_title = (
+        f"RTMPose-m [OURS] ({pose_ms}ms) | "
+        f"Neck:{kin_data['neck_angle_deg']}d RULA:{kin_data['rula_score']} REBA:{kin_data['reba_score']}"
+    )
+    vis_pose = _draw_boxes(skel_rgb, [], [], pose_title, (0, 230, 100))
+
+    # 3. 左右並排拼接並存成符合 CIS606 規定的 JPG (<= 1920x1080)
+    side_by_side = np.hstack([vis_seg, vis_pose])
+    gh, gw = side_by_side.shape[:2]
+    scale = min(1920 / gw, 1080 / gh, 1.0)
+    if scale < 1.0:
+        side_by_side = cv2.resize(side_by_side, (int(gw * scale), int(gh * scale)), interpolation=cv2.INTER_AREA)
+
+    jpg_path = os.path.join(save_dir, "cis606_segformer_vs_rtmpose.jpg")
+    cv2.imwrite(jpg_path, cv2.cvtColor(side_by_side, cv2.COLOR_RGB2BGR), [int(cv2.IMWRITE_JPEG_QUALITY), 90])
+
+    comp_df = pd.DataFrame([
+        {
+            "Model (Course Topic)": "SegFormer-B0 (Segmentation)",
+            "Output Representation": "Pixel-level Person & Desk Mask",
+            "Latency (ms)": seg_ms,
+            "Peak VRAM (MB)": seg_vram,
+            "Joint Angles (Neck/Trunk/Knee)": "No (Silhouette Only)",
+            "RULA / REBA Computable?": "No",
+            "Verdict": "Rejected: Cannot compute joint biomechanics",
+        },
+        {
+            "Model (Course Topic)": "RTMPose-m (Ours - Kinematics)",
+            "Output Representation": "17 Anatomical 2D Keypoints",
+            "Latency (ms)": pose_ms,
+            "Peak VRAM (MB)": pose_vram,
+            "Joint Angles (Neck/Trunk/Knee)": f"Yes (Neck {kin_data['neck_angle_deg']}°, Trunk {kin_data['trunk_angle_deg']}°)",
+            "RULA / REBA Computable?": f"Yes (RULA {kin_data['rula_score']}/7, REBA {kin_data['reba_score']}/15)",
+            "Verdict": "SELECTED: Exact joint geometry & ultra-low latency",
+        },
+    ])
+
+    # 同步把 SegFormer 與 RTMPose-m 寫入主 CSV 供總覽圖表使用
+    csv_path = os.path.join(save_dir, "cis606_segformer_vs_rtmpose.csv")
+    comp_df.to_csv(csv_path, index=False)
+
+    summary_md = (
+        f"### ✅ 分割遮罩 vs. 骨架運動學對比完成\n"
+        f"- **SegFormer-B0** 雖然能切出人物與桌面輪廓，但缺少「耳、肩、髖、膝、踝」解剖學關節座標，無法直接計算 RULA/REBA 風險分數。\n"
+        f"- **RTMPose-m（本專案採用）** 直接輸出精準關節角度，延遲僅 **`{pose_ms} ms`**，可無縫驅動 Set-of-Mark 反事實引導線。\n"
+        f"- **已自動匯出論文圖檔（JPG, $\\le 1920\\times1080$）：** `{jpg_path}`"
+    )
+    return side_by_side, comp_df, summary_md
+
+
+def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmark"):
+    """
+    讀取 Tab 2 與 SegFormer 的實測 CSV，自動繪製論文級 Latency / VRAM 比較長條圖 (JPG)
+    """
+    bench_csv = os.path.join(save_dir, "cis606_model_benchmark.csv")
+    seg_csv = os.path.join(save_dir, "cis606_segformer_vs_rtmpose.csv")
+
+    dfs = []
+    if os.path.exists(bench_csv):
+        dfs.append(pd.read_csv(bench_csv))
+    if os.path.exists(seg_csv):
+        s_df = pd.read_csv(seg_csv)[["Model (Course Topic)", "Latency (ms)", "Peak VRAM (MB)", "Verdict"]]
+        dfs.append(s_df)
+
+    if not dfs:
+        return None, pd.DataFrame(), "⚠️ 尚未找到實測數據！請先在 **Tab 2 (Model Benchmark)** 或上方按鈕跑一次模型比較。"
+
+    all_df = pd.concat(dfs, ignore_index=True).drop_duplicates(subset=["Model (Course Topic)"], keep="last")
+
+    # 繪製雙子圖：Latency (ms) + Peak VRAM (MB)
+    models = [m.split(" (")[0] for m in all_df["Model (Course Topic)"]]
+    latencies = pd.to_numeric(all_df["Latency (ms)"], errors="coerce").fillna(0).tolist()
+    vrams = pd.to_numeric(all_df["Peak VRAM (MB)"], errors="coerce").fillna(0).tolist()
+    colors = ["#10b981" if ("Florence" in m or "RTMPose" in m) else "#64748b" for m in models]
+
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.8), dpi=130)
+
+    axes[0].barh(models, latencies, color=colors)
+    axes[0].set_title("Inference Latency (ms) — Lower is Better", fontsize=11, fontweight="bold")
+    axes[0].set_xlabel("Latency (ms)")
+    axes[0].invert_yaxis()
+    for i, v in enumerate(latencies):
+        axes[0].text(v + max(latencies) * 0.015, i, f"{v:.1f} ms", va="center", fontsize=9)
+
+    axes[1].barh(models, vrams, color=colors)
+    axes[1].set_title("Peak GPU VRAM (MB) — Green = Selected in Ergo-Stand", fontsize=11, fontweight="bold")
+    axes[1].set_xlabel("Peak VRAM (MB)")
+    axes[1].invert_yaxis()
+    for i, v in enumerate(vrams):
+        axes[1].text(v + max(max(vrams), 1) * 0.015, i, f"{v:.1f} MB", va="center", fontsize=9)
+
+    plt.tight_layout()
+    chart_path = os.path.join(save_dir, "cis606_benchmark_charts.jpg")
+    fig.savefig(chart_path, format="jpg", pil_kwargs={"quality": 90})
+    plt.close(fig)
+
+    chart_bgr = cv2.imread(chart_path)
+    chart_rgb = cv2.cvtColor(chart_bgr, cv2.COLOR_BGR2RGB)
+
+    status_md = (
+        f"### 📊 已載入 `{len(all_df)}` 個課堂模型實測數據\n"
+        f"- **綠色長條** 代表本專案最終採用之模組（`RTMPose-m` + `Florence-2`）。\n"
+        f"- **論文/簡報用比較圖已自動匯出：** `{chart_path}`"
+    )
+    return chart_rgb, all_df, status_md
