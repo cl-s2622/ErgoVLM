@@ -915,8 +915,6 @@ with gr.Blocks(
                         "| Model | Integration and output | Project fit |\n"
                         "| :--- | :--- | :--- |\n"
                         "| **RTMPose-m** | Existing `rtmlib` + ONNX Runtime pipeline; 17 COCO-indexed keypoints. | **Selected:** directly feeds the current neck, trunk, elbow, and knee angle calculations. |\n"
-                        "| **ViTPose** | Alternative pose estimator; common COCO configurations use 17 keypoints. | Requires a separate runtime integration; no same-image comparison is available here. |\n"
-                        "| **MediaPipe Pose** | Provides 33 landmarks in a different schema. | Requires mapping and validation against the current angle calculations. |\n"
                         "| **SegFormer-B0** | Produces person and desk segmentation masks. | Comparison baseline only; masks do not provide anatomical joint coordinates. |"
                     )
 
