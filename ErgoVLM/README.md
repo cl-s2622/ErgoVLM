@@ -1,6 +1,6 @@
-# ErgoVLM
+# ErgoStand
 
-Ergo-Stand is a Gradio demo for standing-desk ergonomics. It combines
+ErgoStand is a Gradio demo for standing-desk ergonomics. It combines
 RTMPose-based pose estimation, Florence-2 workstation grounding, and
 SmolVLM-generated coaching advice. The displayed RULA/REBA values are simplified
 project metrics, not a clinical assessment.
@@ -34,15 +34,18 @@ create a public share URL by default. To explicitly enable one, set
 
 **Demo screenshot placeholder:** After running the app and completing an analysis,
 save a screenshot as `demo.png` and add it here with
-`![Ergo-Stand demo](demo.png)`.
+`![ErgoStand demo](demo.png)`.
 
 ## Sample images
 
 The six supplied JPG case studies in `sample_images/` are available in the
-Model Benchmark selection gallery. Select a case to run the object-detection
-and posture comparisons; the report explains why the project's selected models
-fit its spatial-grounding and posture-analysis needs. The source images are
-preserved unchanged. Confirm reuse rights before redistributing them.
+Model Benchmark selection gallery. Comparisons are organized into three module
+tabs: **Module A** compares posture kinematics and segmentation, **Module B**
+compares equipment grounding models, and **Module C** contrasts ungrounded and
+grounded SmolVLM coaching. Modules A and B provide aggregated latency and VRAM
+charts; Module C shows end-to-end latency and VRAM with its coaching result. The
+source images are preserved unchanged. Confirm reuse rights before
+redistributing them.
 
 ## Pose model selection
 

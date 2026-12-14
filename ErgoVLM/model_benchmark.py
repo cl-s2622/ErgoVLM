@@ -266,13 +266,13 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
         f"**Research artifacts exported automatically:**\n"
         f"- 2x2 comparison grid (JPG, <= 1920 x 1080): `{jpg_path}`\n"
         f"- Quantitative benchmark data (CSV): `{csv_path}`\n\n"
-        f"### Why these models are used in Ergo-Stand\n"
-        f"- **RTMPose-m** supplies anatomical keypoints for posture angles and the "
-        f"project's ergonomic scoring rules.\n"
-        f"- **Florence-2-base** grounds workstation equipment with open-vocabulary "
-        f"boxes, including items missing from COCO's fixed labels.\n"
-        f"- **SmolVLM-500M** turns the measured posture and grounded equipment into "
-        f"coaching advice; the consistency gate checks that advice against those inputs.\n"
+        f"### Model roles across the three pipeline modules\n"
+        f"- **Module A — Posture Kinematics:** RTMPose-m supplies anatomical keypoints "
+        f"for posture angles and the project's ergonomic scoring rules.\n"
+        f"- **Module B — Equipment Grounding:** Florence-2-base grounds workstation "
+        f"equipment with open-vocabulary boxes, including items missing from COCO's fixed labels.\n"
+        f"- **Module C — Grounded Coaching:** SmolVLM-500M turns measured posture and "
+        f"grounded equipment into advice; the consistency gate checks it against those inputs.\n"
         f"- **Faster R-CNN, YOLOv8, and RT-DETR** are useful detection baselines, but "
         f"their COCO labels do not cover standing desks or anti-fatigue mats. **CLIP** "
         f"provides image-level class scores rather than the locations and joint geometry "
@@ -402,7 +402,7 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
         dfs.append(s_df)
 
     if not dfs:
-        return None, pd.DataFrame(), "⚠️ No benchmark data found. Run a model comparison in **Tab 2 (Model Benchmark)** or use the button above first."
+        return None, pd.DataFrame(), "No benchmark data found. Run a model comparison in **Tab 2 (Model Benchmark)** or use the button above first."
 
     all_df = pd.concat(dfs, ignore_index=True).drop_duplicates(subset=["Model (Course Topic)"], keep="last")
 

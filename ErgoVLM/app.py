@@ -629,7 +629,7 @@ def _run_selected_benchmark(case_selection):
     return grid, table, f"### Case Study: {caption}\n\n{report}"
 
 def _run_batch_6cases_benchmark():
-    """一鍵跑完全部 6 張站立式辦公桌 Case Study，輸出論文級統計總表 (CSV)"""
+    """Run all six standing-desk case studies and export a publication-ready summary CSV."""
     all_rows = []
     for image_path, caption in BENCHMARK_CASE_STUDIES:
         if not os.path.isfile(image_path):
@@ -644,11 +644,11 @@ def _run_batch_6cases_benchmark():
             print(f"[WARN] Skipped {caption}: {e}")
 
     if not all_rows:
-        return pd.DataFrame(), "⚠️ 無法讀取任何 Case Study 圖片，請檢查 `sample_images/`。"
+        return pd.DataFrame(), "No case-study images could be read. Check `sample_images/`."
 
     raw_df = pd.concat(all_rows, ignore_index=True)
 
-    # 解析 Ergo Coverage 百分比 (例如 '3/4 (75%)' -> 75.0)
+    # Parse Ergo Coverage values such as '3/4 (75%)' into 75.0.
     def _parse_cov(val):
         s = str(val)
         if "%" in s and "(" in s:
@@ -684,10 +684,13 @@ def _run_batch_6cases_benchmark():
     summary_df.to_csv(sum_csv, index=False)
 
     md = (
-        f"### ✅ 6-Case 批次實測完成（共 `{len(all_rows)}` 張站立式辦公桌圖片）\n"
-        f"- **論文 Section 5.3 直接可用統計表：** `{sum_csv}`\n"
-        f"- **逐圖原始紀錄：** `{raw_csv}`\n"
-        f"> 💡 **論證重點：** 跨 6 種不同拍攝角度與辦公桌型態，封閉詞彙模型（Faster R-CNN / YOLOv8 / RT-DETR）平均設備覆蓋率始終卡在 ≤50%，且常將桌上型站立架誤判為 `chair`；`Florence-2` 則展現出穩定的開放詞彙泛化能力。"
+        f"### Six-case batch benchmark completed ({len(all_rows)} standing-desk images)\n"
+        f"- **Summary table for paper Section 5.3:** `{sum_csv}`\n"
+        f"- **Per-image raw records:** `{raw_csv}`\n"
+        f"> **Key finding:** Across six camera angles and workstation types, closed-vocabulary "
+        f"models (Faster R-CNN, YOLOv8, and RT-DETR) achieved no more than 50% average "
+        f"equipment coverage and often misclassified desktop standing-desk converters as "
+        f"`chair`. Florence-2 showed more consistent open-vocabulary generalization."
     )
     return summary_df, md
 
@@ -698,8 +701,46 @@ def _run_selected_seg_vs_pose(case_selection):
     return image, table, f"### Case Study: {caption}\n\n{report}"
 
 
+def _run_selected_coaching_comparison(case_selection):
+    image_rgb, caption = _load_benchmark_case(case_selection)
+    (
+        _,
+        spatial_image,
+        som_image,
+        json_or_error,
+        baseline_text,
+        grounded_text,
+        perf_md,
+    ) = run_standing_ui(image_rgb, 10.0, 5.0, True)
+    if spatial_image is None or som_image is None:
+        raise gr.Error(json_or_error or "The Module C comparison could not be completed.")
+    return (
+        f"### Case Study: {caption}",
+        spatial_image,
+        som_image,
+        baseline_text,
+        grounded_text,
+        perf_md,
+    )
+
+
+APP_CSS = """
+.gradio-container svg,
+footer svg,
+.gradio-container img[alt="logo"],
+footer img[alt="logo"] {
+    display: none !important;
+}
+
+.gradio-container button[aria-label="Reset to default value"] {
+    display: none !important;
+}
+"""
+
+
 with gr.Blocks(
-    title="Ergo-Stand | Standing Desk Ergonomics & Model Benchmark"
+    title="Ergo-Stand | Standing Desk Ergonomics & Model Benchmark",
+    css=APP_CSS,
 ) as demo:
     gr.Markdown(
         "# Ergo-Stand: Standing-Desk Ergonomic Coaching & Model Analysis"
@@ -716,9 +757,13 @@ with gr.Blocks(
 
             with gr.Row():
                 with gr.Column(scale=1):
+                    gr.Markdown(
+                        "### Step 1: Upload Standing-Desk Image (30°-45° Oblique)"
+                    )
                     inp_img = gr.Image(
                         type="numpy",
                         label="Step 1: Upload Standing-Desk Image (30°-45° Oblique)",
+                        show_label=False,
                     )
                     with gr.Row():
                         ref_neck = gr.Slider(
@@ -752,15 +797,30 @@ with gr.Blocks(
 
             gr.Markdown("### Step-by-Step Visual Previews")
             with gr.Row():
-                out_skel = gr.Image(
-                    label="Step 2: Module A - Standing Kinematics (RTMPose-m)"
-                )
-                out_spa = gr.Image(
-                    label="Step 3: Module B - Equipment Grounding (Florence-2)"
-                )
-                out_som = gr.Image(
-                    label="Step 4: Module C1 - 3-Line Counterfactual SoM (Saved as JPG)"
-                )
+                with gr.Column():
+                    gr.Markdown(
+                        "**Step 2: Module A - Standing Kinematics (RTMPose-m)**"
+                    )
+                    out_skel = gr.Image(
+                        label="Step 2: Module A - Standing Kinematics (RTMPose-m)",
+                        show_label=False,
+                    )
+                with gr.Column():
+                    gr.Markdown(
+                        "**Step 3: Module B - Equipment Grounding (Florence-2)**"
+                    )
+                    out_spa = gr.Image(
+                        label="Step 3: Module B - Equipment Grounding (Florence-2)",
+                        show_label=False,
+                    )
+                with gr.Column():
+                    gr.Markdown(
+                        "**Step 4: Module C1 - 3-Line Counterfactual SoM (Saved as JPG)**"
+                    )
+                    out_som = gr.Image(
+                        label="Step 4: Module C1 - 3-Line Counterfactual SoM (Saved as JPG)",
+                        show_label=False,
+                    )
 
             gr.Markdown("### Step 5: Coaching Comparison (Baseline vs. Grounded ErgoVLM)")
             with gr.Row():
@@ -789,11 +849,14 @@ with gr.Blocks(
 
         with gr.Tab("Model Benchmark"):
             gr.Markdown(
-                "Choose one of the six included case-study images to benchmark the models "
-                "**Faster R-CNN / YOLOv8 / RT-DETR / CLIP** "
-                "alongside **Florence-2**, used in this project. Select a tile, then run "
-                "an analysis to generate the comparison grid (JPG) and quantitative results (CSV)."
+                "## Three-Module Model Benchmark\n"
+                "| Module | Pipeline role | Main comparison |\n"
+                "| :--- | :--- | :--- |\n"
+                "| **A. Posture Kinematics** | Estimate body keypoints and ergonomic angles. | RTMPose-m vs. SegFormer-B0; pose-model alternatives. |\n"
+                "| **B. Equipment Grounding** | Locate standing-desk equipment and compare visual model families. | Florence-2 vs. Faster R-CNN / YOLOv8 / RT-DETR; CLIP classification baseline. |\n"
+                "| **C. Grounded Coaching** | Turn measured posture and equipment into checked advice. | Ungrounded vs. grounded SmolVLM-500M. |"
             )
+            gr.Markdown("### Select a standing-desk case study")
             bench_cases = gr.Gallery(
                 value=BENCHMARK_CASE_STUDIES,
                 columns=6,
@@ -804,6 +867,7 @@ with gr.Blocks(
                 allow_preview=False,
                 interactive=False,
                 label="Select a standing-desk case study",
+                show_label=False,
             )
             selected_case = gr.State(value=BENCHMARK_CASE_STUDIES[0])
             case_selection_status = gr.Markdown(
@@ -815,115 +879,192 @@ with gr.Blocks(
                 outputs=[selected_case, case_selection_status],
                 queue=False,
             )
-            with gr.Row():
-                bench_btn = gr.Button(
-                    "Run Model Benchmark on Selected Case", variant="primary"
-                )
-                batch_btn = gr.Button(
-                    "Run Batch Benchmark (All 6 Cases for Paper Table)",
-                    variant="secondary",
-                )
+            with gr.Tabs():
+                with gr.Tab("Module A: Posture Kinematics"):
+                    gr.Markdown(
+                        "### Module A: Posture Kinematics\n"
+                        "The live comparison runs **SegFormer-B0** and **RTMPose-m** "
+                        "on the selected case. ViTPose and MediaPipe Pose are integration "
+                        "alternatives only; this app has no measured head-to-head results for them."
+                    )
+                    seg_btn = gr.Button(
+                        "Compare SegFormer-B0 vs. RTMPose-m", variant="primary"
+                    )
+                    gr.Markdown(
+                        "#### Segmentation mask vs. pose keypoints"
+                    )
+                    seg_out_img = gr.Image(
+                        type="numpy",
+                        label="Segmentation mask vs. pose keypoints (JPG)",
+                        show_label=False,
+                    )
+                    seg_out_table = gr.Dataframe(
+                        label="Module A metrics: latency, VRAM, joint angles, RULA / REBA"
+                    )
+                    seg_out_md = gr.Markdown()
 
+                    seg_btn.click(
+                        fn=_run_selected_seg_vs_pose,
+                        inputs=[selected_case],
+                        outputs=[seg_out_img, seg_out_table, seg_out_md],
+                        queue=False,
+                    )
 
-            bench_grid = gr.Image(
+                    gr.Markdown(
+                        "### Pose-estimator selection\n"
+                        "| Model | Integration and output | Project fit |\n"
+                        "| :--- | :--- | :--- |\n"
+                        "| **RTMPose-m** | Existing `rtmlib` + ONNX Runtime pipeline; 17 COCO-indexed keypoints. | **Selected:** directly feeds the current neck, trunk, elbow, and knee angle calculations. |\n"
+                        "| **ViTPose** | Alternative pose estimator; common COCO configurations use 17 keypoints. | Requires a separate runtime integration; no same-image comparison is available here. |\n"
+                        "| **MediaPipe Pose** | Provides 33 landmarks in a different schema. | Requires mapping and validation against the current angle calculations. |\n"
+                        "| **SegFormer-B0** | Produces person and desk segmentation masks. | Comparison baseline only; masks do not provide anatomical joint coordinates. |"
+                    )
+
+                with gr.Tab("Module B: Equipment Grounding"):
+                    gr.Markdown(
+                        "### Module B: Equipment Grounding\n"
+                        "Compare Florence-2 open-vocabulary grounding with closed-vocabulary "
+                        "detectors. CLIP is included as an image-level classification baseline, "
+                        "not as a source of equipment boxes or joint coordinates."
+                    )
+                    bench_btn = gr.Button(
+                        "Compare Module B Models on Selected Case", variant="primary"
+                    )
+                    gr.Markdown(
+                        "#### Faster R-CNN vs. YOLOv8 vs. RT-DETR vs. Florence-2"
+                    )
+                    bench_grid = gr.Image(
+                        type="numpy",
+                        label="Module B visual comparison grid",
+                        show_label=False,
+                    )
+                    bench_table = gr.Dataframe(
+                        label="Module B metrics: latency, VRAM, equipment coverage, verdict"
+                    )
+                    bench_md = gr.Markdown(
+                        label="CLIP classification results and export paths"
+                    )
+
+                    bench_btn.click(
+                        fn=_run_selected_benchmark,
+                        inputs=[selected_case],
+                        outputs=[bench_grid, bench_table, bench_md],
+                        queue=False,
+                    )
+
+                    batch_btn = gr.Button(
+                        "Run Module B Batch Benchmark (All 6 Cases)",
+                        variant="secondary",
+                    )
+                    gr.Markdown("#### Six-case Module B summary (mean and standard deviation)")
+                    batch_table = gr.Dataframe(
+                        label="Module B multi-case summary CSV"
+                    )
+                    batch_md = gr.Markdown()
+
+                    batch_btn.click(
+                        fn=_run_batch_6cases_benchmark,
+                        inputs=[],
+                        outputs=[batch_table, batch_md],
+                        queue=False,
+                    )
+
+                with gr.Tab("Module C: Grounded Coaching"):
+                    gr.Markdown(
+                        "### Module C: Grounded Coaching\n"
+                        "This comparison uses the same SmolVLM-500M model in two conditions: "
+                        "an ungrounded baseline from the original image, and a grounded coach "
+                        "given Module A measurements plus Module B equipment grounding and "
+                        "the Set-of-Mark overlay. A consistency gate checks the grounded advice."
+                    )
+                    coaching_btn = gr.Button(
+                        "Compare Ungrounded and Grounded Coaching",
+                        variant="primary",
+                    )
+                    coaching_case_md = gr.Markdown()
+                    with gr.Row():
+                        with gr.Column():
+                            gr.Markdown("#### Module B evidence: equipment grounding")
+                            coaching_spatial_img = gr.Image(
+                                type="numpy",
+                                label="Florence-2 equipment grounding evidence",
+                                show_label=False,
+                            )
+                        with gr.Column():
+                            gr.Markdown("#### Module C input: measured posture overlay")
+                            coaching_som_img = gr.Image(
+                                type="numpy",
+                                label="Set-of-Mark posture overlay",
+                                show_label=False,
+                            )
+                    with gr.Row():
+                        baseline_out = gr.Textbox(
+                            label="Ungrounded SmolVLM-500M baseline",
+                            lines=5,
+                            interactive=False,
+                        )
+                        grounded_out = gr.Textbox(
+                            label="Grounded Ergo-Stand coach",
+                            lines=5,
+                            interactive=False,
+                        )
+                    coaching_perf_md = gr.Markdown()
+
+                    coaching_btn.click(
+                        fn=_run_selected_coaching_comparison,
+                        inputs=[selected_case],
+                        outputs=[
+                            coaching_case_md,
+                            coaching_spatial_img,
+                            coaching_som_img,
+                            baseline_out,
+                            grounded_out,
+                            coaching_perf_md,
+                        ],
+                        queue=False,
+                    )
+                    gr.Markdown(
+                        "**Generation rationale:** SANA-Sprint-style image editing is not "
+                        "used to alter assessment evidence. This is a design rationale, not "
+                        "a measured SANA-Sprint inference comparison."
+                    )
+
+            gr.Markdown("---")
+            gr.Markdown("## Cross-Module Comparison Summary")
+            gr.Markdown(
+                "The chart below combines saved quantitative measurements from Modules A "
+                "and B. Module C end-to-end latency and VRAM are shown with its coaching result."
+            )
+            load_chart_btn = gr.Button(
+                "Load Module A/B Latency and VRAM Results",
+                variant="secondary",
+            )
+            gr.Markdown("#### Module A/B latency (ms) and peak VRAM (MB)")
+            chart_img = gr.Image(
                 type="numpy",
-                label="Visual comparison grid: Faster R-CNN vs YOLOv8 vs RT-DETR vs Florence-2 (Ours)",
+                label="Module A/B latency and VRAM chart (JPG)",
+                show_label=False,
             )
-            bench_table = gr.Dataframe(
-                label="Quantitative comparison (latency / VRAM / equipment coverage / verdict)"
+            all_results_table = gr.Dataframe(
+                label="Module A/B quantitative benchmark results"
             )
-            bench_md = gr.Markdown(label="CLIP classification results and export paths")
+            chart_status_md = gr.Markdown()
 
-            bench_btn.click(
-                fn=_run_selected_benchmark,
-                inputs=[selected_case],
-                outputs=[bench_grid, bench_table, bench_md],
-                queue=False,
-            )
-            
-            gr.Markdown("### 6-Case Aggregated Benchmark Summary (Mean ± Std)")
-            batch_table = gr.Dataframe(
-                label="Multi-Case Quantitative Summary (Saved as cis606_6case_summary.csv)"
-            )
-            batch_md = gr.Markdown()
-
-            batch_btn.click(
-                fn=_run_batch_6cases_benchmark,
+            load_chart_btn.click(
+                fn=load_benchmark_results_dashboard,
                 inputs=[],
-                outputs=[batch_table, batch_md],
+                outputs=[chart_img, all_results_table, chart_status_md],
                 queue=False,
             )
 
-            with gr.Tab("Comparison Results & Analysis"):
-                gr.Markdown(
-                    "## Model Comparison Results & Architecture Selection\n"
-                    "This tab combines benchmark results for the course models and automatically generates "
-                    "**JPG visualizations** ready for reports and presentations."
-                )
-
-                # --- Part A: SegFormer vs RTMPose-m ---
-                gr.Markdown("### 1. Posture Representation: SegFormer-B0 (Segmentation) vs. RTMPose-m (Kinematics)")
-                gr.Markdown("This comparison uses the case study selected in the gallery above.")
-                seg_btn = gr.Button(
-                    "Run SegFormer-B0 vs. RTMPose-m Comparison", variant="primary"
-                )
-                seg_out_img = gr.Image(
-                    type="numpy",
-                    label="Side-by-Side Comparison (Saved as compliant JPG)",
-                )
-                seg_out_table = gr.Dataframe(label="Segmentation vs. Kinematics Quantitative Table")
-                seg_out_md = gr.Markdown()
-
-                seg_btn.click(
-                    fn=_run_selected_seg_vs_pose,
-                    inputs=[selected_case],
-                    outputs=[seg_out_img, seg_out_table, seg_out_md],
-                    queue=False,
-                )
-
-                # --- Part B: Aggregated Charts from CSV ---
-                gr.Markdown("---")
-                gr.Markdown("### 2. Quantitative Benchmark Charts (Latency & Peak VRAM)")
-                load_chart_btn = gr.Button(
-                    "Load & Plot Latest Benchmark Results (from Tab 2 & Above)",
-                    variant="secondary",
-                )
-                chart_img = gr.Image(
-                    type="numpy",
-                    label="Latency (ms) & Peak VRAM (MB) Comparison Chart (Saved as JPG)",
-                )
-                all_results_table = gr.Dataframe(label="Combined Real-Time Benchmark Table")
-                chart_status_md = gr.Markdown()
-
-                load_chart_btn.click(
-                    fn=load_benchmark_results_dashboard,
-                    inputs=[],
-                    outputs=[chart_img, all_results_table, chart_status_md],
-                    queue=False,
-                )
-
-                # --- Part C: Full Course Decision Matrix ---
-                gr.Markdown("---")
-                gr.Markdown(
-                    "### 3. Project-Relevant Model Decision Matrix\n"
-                    "| Course Topic | Models Compared | Why Rejected / Limitations for Standing Desk | Final Choice in Ergo-Stand |\n"
-                    "| :--- | :--- | :--- | :--- |\n"
-                    "| **Object Detection** | Faster R-CNN, YOLOv8, RT-DETR | Closed COCO-80 vocabulary cannot detect `standing desk` or `anti-fatigue mat`. | **Florence-2-base** (Open-vocab Phrase Grounding) |\n"
-                    "| **Image Classification** | CLIP | Whole-image similarity scores do not provide joint coordinates or physical distances. | **CLIP** (classification baseline only) |\n"
-                    "| **Pose Estimation** | RTMPose-m, ViTPose, MediaPipe Pose | Alternatives need a new runtime and/or keypoint-schema adapter; no head-to-head measurements are available in this app. | **RTMPose-m** (matches the existing 17-keypoint angle pipeline) |\n"
-                    "| **Image Segmentation** | SegFormer-B0 | Segmentation masks lack the anatomical joint points needed for angle calculation. | **RTMPose-m Kinematics** |\n"
-                    "| **Image Captioning / VLM** | Ungrounded SmolVLM-500M | Prone to spatial hallucinations (e.g., wrong monitor height direction). | **Dual-Grounded SmolVLM + Consistency Gate** |\n"
-                )
-                gr.Markdown(
-                    "### 4. Pose Estimation Alternatives: RTMPose-m vs. ViTPose vs. MediaPipe Pose\n"
-                    "| Model | Keypoints and integration | Fit for this project |\n"
-                    "| :--- | :--- | :--- |\n"
-                    "| **RTMPose-m** | The current `rtmlib` + ONNX Runtime pipeline provides the 17 COCO-indexed body keypoints used by Module A. | **Selected:** its output indices feed the existing neck, trunk, elbow, and knee angle calculations directly, without a schema adapter. |\n"
-                    "| **ViTPose** | A transformer-based pose estimator; common COCO configurations use 17 keypoints. It would need a separate model/runtime integration and connection to the current scoring code. | A valid alternative to evaluate, but this app has no same-image benchmark showing an accuracy or latency advantage over RTMPose-m. |\n"
-                    "| **MediaPipe Pose** | Provides 33 pose landmarks through a different landmark schema and runtime. | A valid lightweight alternative, but its landmarks must be mapped and validated against the current COCO-indexed angle calculations. |\n"
-                    "\n"
-                    "**Project decision:** RTMPose-m is the best fit for the current implementation because it is already integrated, matches the keypoint layout the ergonomic rules consume, and avoids extra conversion code. This is a project-fit decision, not a claim that it is universally more accurate or faster; no controlled head-to-head measurement has been run. All three estimate image-space landmarks—centimeter-level adjustments additionally require camera/scale calibration and workstation geometry."
-                )
+            gr.Markdown(
+                "### Three-Module Model Decision Matrix\n"
+                "| Module | Selected model(s) | Comparison and decision |\n"
+                "| :--- | :--- | :--- |\n"
+                "| **A. Posture Kinematics** | **RTMPose-m** | Compared with SegFormer-B0; ViTPose and MediaPipe Pose remain integration alternatives without measured head-to-head results. |\n"
+                "| **B. Equipment Grounding** | **Florence-2-base** | Compared with Faster R-CNN, YOLOv8, and RT-DETR for open-vocabulary equipment coverage; CLIP is a classification-only baseline. |\n"
+                "| **C. Grounded Coaching** | **SmolVLM-500M + consistency gate** | Compared with ungrounded SmolVLM using the same model; structured measurements and spatial evidence ground its advice. |"
+            )
 if __name__ == "__main__":
     # Fix bool schema compatibility between Gradio and newer Pydantic versions.
     import gradio_client.utils as _gr_utils
