@@ -229,7 +229,8 @@ class StandingSpatialModuleB:
         pil_img = Image.fromarray(cv2.cvtColor(bgr_img, cv2.COLOR_BGR2RGB))
         task_prompt = "<CAPTION_TO_PHRASE_GROUNDING>"
         text_input = (
-            "monitor screen. laptop. standing desk. desk. keyboard. anti-fatigue mat."
+            "person. monitor screen. laptop. standing desk converter. "
+            "wooden desk riser. desk. keyboard."
         )
         inputs = self.processor(
             text=task_prompt + text_input,
