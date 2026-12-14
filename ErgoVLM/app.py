@@ -578,6 +578,7 @@ with gr.Blocks(
             out_ergo,
             perf_out,
         ],
+        queue=False,
     )
 
 if __name__ == "__main__":
