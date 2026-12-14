@@ -535,6 +535,15 @@ def _run_bench_wrapper(img_rgb):
     return run_course_model_benchmark(img_rgb, florence_fn=florence_fn)
 
 
+def _run_seg_vs_pose_wrapper(img_rgb):
+    def rtmpose_fn(image_rgb):
+        bgr = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
+        kin_data, skel_bgr = MOD_A.analyze(bgr)
+        return kin_data, cv2.cvtColor(skel_bgr, cv2.COLOR_BGR2RGB)
+
+    return run_segformer_vs_rtmpose(img_rgb, rtmpose_fn=rtmpose_fn)
+
+
 with gr.Blocks(
     title="Ergo-Stand | Standing Desk Ergonomics & Model Benchmark"
 ) as demo:
@@ -656,78 +665,68 @@ with gr.Blocks(
                 queue=False,
             )
             with gr.Tab("Comparison Results & Analysis"):
-            gr.Markdown(
-                "## 📊 CIS606 Course Model Comparison Results & Architecture Selection\n"
-                "此分頁整合所有課堂模型的實測對比成果，自動產出論文與簡報可直接使用的 **JPG 視覺化圖表**。"
-            )
+                gr.Markdown(
+                    "## 📊 CIS606 Course Model Comparison Results & Architecture Selection\n"
+                    "此分頁整合所有課堂模型的實測對比成果，自動產出論文與簡報可直接使用的 **JPG 視覺化圖表**。"
+                )
 
-            # --- Part A: SegFormer vs RTMPose-m ---
-            gr.Markdown("### 1. Posture Representation: SegFormer-B0 (Segmentation) vs. RTMPose-m (Kinematics)")
-            with gr.Row():
-                seg_img = gr.Image(
+                # --- Part A: SegFormer vs RTMPose-m ---
+                gr.Markdown("### 1. Posture Representation: SegFormer-B0 (Segmentation) vs. RTMPose-m (Kinematics)")
+                with gr.Row():
+                    seg_img = gr.Image(
+                        type="numpy",
+                        label="Upload Standing-Desk Image (for SegFormer vs. RTMPose-m)",
+                    )
+                    seg_btn = gr.Button(
+                        "Run SegFormer-B0 vs. RTMPose-m Comparison", variant="primary"
+                    )
+                seg_out_img = gr.Image(
                     type="numpy",
-                    label="Upload Standing-Desk Image (for SegFormer vs. RTMPose-m)",
+                    label="Side-by-Side Comparison (Saved as compliant JPG)",
                 )
-                seg_btn = gr.Button(
-                    "Run SegFormer-B0 vs. RTMPose-m Comparison", variant="primary"
+                seg_out_table = gr.Dataframe(label="Segmentation vs. Kinematics Quantitative Table")
+                seg_out_md = gr.Markdown()
+
+                seg_btn.click(
+                    fn=_run_seg_vs_pose_wrapper,
+                    inputs=[seg_img],
+                    outputs=[seg_out_img, seg_out_table, seg_out_md],
+                    queue=False,
                 )
-            seg_out_img = gr.Image(
-                type="numpy",
-                label="Side-by-Side Comparison (Saved as compliant JPG)",
-            )
-            seg_out_table = gr.Dataframe(label="Segmentation vs. Kinematics Quantitative Table")
-            seg_out_md = gr.Markdown()
 
-            seg_btn.click(
-                fn=_run_seg_vs_pose_wrapper,
-                inputs=[seg_img],
-                outputs=[seg_out_img, seg_out_table, seg_out_md],
-                queue=False,
-            )
+                # --- Part B: Aggregated Charts from CSV ---
+                gr.Markdown("---")
+                gr.Markdown("### 2. Quantitative Benchmark Charts (Latency & Peak VRAM)")
+                load_chart_btn = gr.Button(
+                    "🔄 Load & Plot Latest Benchmark Results (from Tab 2 & Above)",
+                    variant="secondary",
+                )
+                chart_img = gr.Image(
+                    type="numpy",
+                    label="Latency (ms) & Peak VRAM (MB) Comparison Chart (Saved as JPG)",
+                )
+                all_results_table = gr.Dataframe(label="Combined Real-Time Benchmark Table")
+                chart_status_md = gr.Markdown()
 
-            # --- Part B: Aggregated Charts from CSV ---
-            gr.Markdown("---")
-            gr.Markdown("### 2. Quantitative Benchmark Charts (Latency & Peak VRAM)")
-            load_chart_btn = gr.Button(
-                "🔄 Load & Plot Latest Benchmark Results (from Tab 2 & Above)",
-                variant="secondary",
-            )
-            chart_img = gr.Image(
-                type="numpy",
-                label="Latency (ms) & Peak VRAM (MB) Comparison Chart (Saved as JPG)",
-            )
-            all_results_table = gr.Dataframe(label="Combined Real-Time Benchmark Table")
-            chart_status_md = gr.Markdown()
+                load_chart_btn.click(
+                    fn=load_benchmark_results_dashboard,
+                    inputs=[],
+                    outputs=[chart_img, all_results_table, chart_status_md],
+                    queue=False,
+                )
 
-            load_chart_btn.click(
-                fn=load_benchmark_results_dashboard,
-                inputs=[],
-                outputs=[chart_img, all_results_table, chart_status_md],
-                queue=False,
-            )
-
-            # --- Part C: Full CIS606 Course Decision Matrix ---
-            gr.Markdown("---")
-            gr.Markdown(
-                "### 3. Complete CIS606 Course Model Decision Matrix (5 Course Modules)\n"
-                "| CIS606 Course Topic | Models Compared | Why Rejected / Limitations for Standing Desk | Final Choice in Ergo-Stand |\n"
-                "| :--- | :--- | :--- | :--- |\n"
-                "| **Object Detection** | Faster R-CNN, YOLOv8, RT-DETR | Closed COCO-80 vocabulary cannot detect `standing desk` or `anti-fatigue mat`. | **Florence-2-base** (Open-vocab Phrase Grounding) |\n"
-                "| **Image Classification** | ResNet, ViT, CLIP | Global label only; no joint coordinates, no cm-level adjustment advice. | **RTMPose-m + RULA/REBA Rules** |\n"
-                "| **Image Segmentation** | SegFormer-B0, SAM / SlimSAM | Accurate body/desk masks, but lacks anatomical joint points for angle calculation. | **RTMPose-m Kinematics** |\n"
-                "| **Image Captioning / VLM** | Ungrounded SmolVLM-500M | Prone to spatial hallucinations (e.g., wrong monitor height direction). | **Dual-Grounded SmolVLM + Consistency Gate** |\n"
-                "| **Image Generation** | ADD, SANA, SANA-Sprint | Generative editing risks body/face distortion and high VRAM cost on edge devices. | **3-Line Counterfactual Set-of-Mark (<1 ms, 0 hallucination)** |"
-            )
-
-
-def _run_seg_vs_pose_wrapper(img_rgb):
-    def rtmpose_fn(image_rgb):
-        bgr = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
-        kin_data, skel_bgr = MOD_A.analyze(bgr)
-        return kin_data, cv2.cvtColor(skel_bgr, cv2.COLOR_BGR2RGB)
-
-    return run_segformer_vs_rtmpose(img_rgb, rtmpose_fn=rtmpose_fn)
-
+                # --- Part C: Full CIS606 Course Decision Matrix ---
+                gr.Markdown("---")
+                gr.Markdown(
+                    "### 3. Complete CIS606 Course Model Decision Matrix (5 Course Modules)\n"
+                    "| CIS606 Course Topic | Models Compared | Why Rejected / Limitations for Standing Desk | Final Choice in Ergo-Stand |\n"
+                    "| :--- | :--- | :--- | :--- |\n"
+                    "| **Object Detection** | Faster R-CNN, YOLOv8, RT-DETR | Closed COCO-80 vocabulary cannot detect `standing desk` or `anti-fatigue mat`. | **Florence-2-base** (Open-vocab Phrase Grounding) |\n"
+                    "| **Image Classification** | ResNet, ViT, CLIP | Global label only; no joint coordinates, no cm-level adjustment advice. | **RTMPose-m + RULA/REBA Rules** |\n"
+                    "| **Image Segmentation** | SegFormer-B0, SAM / SlimSAM | Accurate body/desk masks, but lacks anatomical joint points for angle calculation. | **RTMPose-m Kinematics** |\n"
+                    "| **Image Captioning / VLM** | Ungrounded SmolVLM-500M | Prone to spatial hallucinations (e.g., wrong monitor height direction). | **Dual-Grounded SmolVLM + Consistency Gate** |\n"
+                    "| **Image Generation** | ADD, SANA, SANA-Sprint | Generative editing risks body/face distortion and high VRAM cost on edge devices. | **3-Line Counterfactual Set-of-Mark (<1 ms, 0 hallucination)** |"
+                )
 if __name__ == "__main__":
     # Fix bool schema compatibility between Gradio and newer Pydantic versions.
     import gradio_client.utils as _gr_utils
