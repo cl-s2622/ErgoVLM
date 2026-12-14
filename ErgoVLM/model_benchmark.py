@@ -27,7 +27,7 @@ TARGET_ERGO_ITEMS = ["monitor", "keyboard", "standing desk", "anti-fatigue mat"]
 def _measure_vram_mb():
     if torch.cuda.is_available():
         return round(torch.cuda.max_memory_allocated() / (1024 ** 2), 1)
-    return 0.0
+    return np.nan
 
 
 def _reset_vram():
@@ -295,7 +295,6 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
     t1 = time.perf_counter()
     kin_data, skel_rgb = rtmpose_fn(img_rgb)
     pose_ms = round((time.perf_counter() - t1) * 1000, 1)
-    pose_vram = _measure_vram_mb()
 
     if kin_data is None:
         gh, gw = vis_seg.shape[:2]
@@ -337,6 +336,7 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
     comp_df = pd.DataFrame([
         {
             "Model": "SegFormer-B0 (Segmentation)",
+            "Paradigm": "Semantic Segmentation (ADE20K)",
             "Output Representation": "Pixel-level Person & Desk Mask",
             "Latency (ms)": seg_ms,
             "Peak VRAM (MB)": seg_vram,
@@ -346,9 +346,10 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
         },
         {
             "Model": "RTMPose-m (Kinematics)",
+            "Paradigm": "2D Pose Estimation (17 Keypoints)",
             "Output Representation": "17 Anatomical 2D Keypoints",
             "Latency (ms)": pose_ms,
-            "Peak VRAM (MB)": pose_vram,
+            "Peak VRAM (MB)": np.nan,
             "Joint Angles (Neck/Trunk/Knee)": f"Yes (Neck {kin_data['neck_angle_deg']}°, Trunk {kin_data['trunk_angle_deg']}°)",
             "RULA / REBA Computable?": f"Yes (RULA {kin_data['rula_score']}/7, REBA {kin_data['reba_score']}/15)",
             "Verdict": "SELECTED: Exact joint geometry & ultra-low latency",
@@ -380,6 +381,8 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
     dfs = []
     if os.path.exists(bench_csv):
         bench_df = pd.read_csv(bench_csv).rename(columns={"Model (Course Topic)": "Model"})
+        if "Paradigm" not in bench_df:
+            bench_df["Paradigm"] = ""
         if "Model" in bench_df.columns:
             bench_df = bench_df.loc[
                 ~bench_df["Model"]
@@ -389,7 +392,21 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
         dfs.append(bench_df)
     if os.path.exists(seg_csv):
         s_df = pd.read_csv(seg_csv).rename(columns={"Model (Course Topic)": "Model"})
-        s_df = s_df[["Model", "Latency (ms)", "Peak VRAM (MB)", "Verdict"]]
+        fallback_paradigms = {
+            "SegFormer-B0 (Segmentation)": "Semantic Segmentation (ADE20K)",
+            "RTMPose-m (Kinematics)": "2D Pose Estimation (17 Keypoints)",
+        }
+        if "Paradigm" not in s_df:
+            s_df["Paradigm"] = s_df["Model"].map(fallback_paradigms)
+        else:
+            s_df["Paradigm"] = s_df["Paradigm"].replace(
+                "", np.nan
+            ).fillna(
+                s_df["Model"].map(fallback_paradigms)
+            )
+        s_df = s_df[
+            ["Model", "Paradigm", "Latency (ms)", "Peak VRAM (MB)", "Verdict"]
+        ]
         dfs.append(s_df)
 
     if not dfs:
@@ -399,10 +416,13 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
     if all_df.empty:
         return None, pd.DataFrame(), "No current vision or ergonomic telemetry results found. Run a comparison first."
 
+    all_df["Peak VRAM (MB)"] = pd.to_numeric(
+        all_df["Peak VRAM (MB)"], errors="coerce"
+    ).mask(lambda values: values <= 0)
     # Plot latency (ms) and peak VRAM (MB) in separate panels.
     models = [m.split(" (")[0] for m in all_df["Model"]]
     latencies = pd.to_numeric(all_df["Latency (ms)"], errors="coerce").fillna(0).tolist()
-    vrams = pd.to_numeric(all_df["Peak VRAM (MB)"], errors="coerce").fillna(0).tolist()
+    vrams = all_df["Peak VRAM (MB)"]
     colors = ["#10b981" if ("Florence" in m or "RTMPose" in m) else "#64748b" for m in models]
 
     with plt.rc_context(
@@ -430,17 +450,34 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
                 va="center",
             )
 
-        axes[1].barh(models, vrams, color=colors)
         axes[1].set_title("Peak GPU VRAM (MB) — Green = Selected in Standalone System")
         axes[1].set_xlabel("Peak VRAM (MB)")
         axes[1].invert_yaxis()
-        for i, v in enumerate(vrams):
+        measured_vram = [
+            (model, value, color)
+            for model, value, color in zip(models, vrams, colors)
+            if pd.notna(value)
+        ]
+        if measured_vram:
+            vram_models, vram_values, vram_colors = zip(*measured_vram)
+            axes[1].barh(vram_models, vram_values, color=vram_colors)
+            for i, value in enumerate(vram_values):
+                axes[1].text(
+                    value + max(max(vram_values), 1) * 0.015,
+                    i,
+                    f"{value:.1f} MB",
+                    va="center",
+                )
+        else:
             axes[1].text(
-                v + max(max(vrams), 1) * 0.015,
-                i,
-                f"{v:.1f} MB",
+                0.5,
+                0.5,
+                "No measurable GPU VRAM data",
+                ha="center",
                 va="center",
+                transform=axes[1].transAxes,
             )
+            axes[1].set_yticks([])
 
         plt.tight_layout()
         chart_path = os.path.join(save_dir, "benchmark_charts.jpg")
@@ -452,7 +489,10 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
 
     status_md = (
         f"### Loaded `{len(all_df)}` vision and ergonomic telemetry results\n"
+        f"- **Paradigm** describes each model's output family.\n"
         f"- **Green bars** indicate models used by the standalone system (`RTMPose-m` + `Florence-2`).\n"
+        f"- **GPU VRAM:** {len(measured_vram)} model(s) have measurable CUDA VRAM data; "
+        f"RTMPose-m's ONNX Runtime allocation is not tracked by PyTorch.\n"
         f"- **Dashboard benchmark chart:** `{chart_path}`"
     )
     return chart_rgb, all_df, status_md

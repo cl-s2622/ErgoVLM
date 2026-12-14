@@ -488,7 +488,7 @@ MOD_C = StandingCoachModuleC()
 print("[INIT] Core models loaded. Florence-2-base is deferred.")
 
 
-def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline):
+def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline, progress=None):
     if input_rgb is None:
         return None, None, None, "Please upload a standing-desk image.", "", "", ""
 
@@ -497,12 +497,16 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline):
         torch.cuda.reset_peak_memory_stats()
     t0 = time.time()
 
+    if progress is not None:
+        progress(0.05, desc="Analyzing posture with RTMPose-m")
     kin, skel_bgr = MOD_A.analyze(
         bgr, ref_neck=ref_neck, ref_trunk=ref_trunk
     )
     if kin is None:
         return None, None, None, "No person detected in image.", "", "", ""
 
+    if progress is not None:
+        progress(0.25, desc="Grounding equipment with Florence-2")
     spa, spa_bgr = MOD_B.ground_standing_desk(bgr, kin)
     som_bgr = draw_standing_counterfactual_som(bgr, kin, spa)
     ts = int(time.time())
@@ -527,11 +531,15 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline):
 
     pil_orig = Image.fromarray(input_rgb)
     pil_som = Image.fromarray(cv2.cvtColor(som_bgr, cv2.COLOR_BGR2RGB))
+    if progress is not None:
+        progress(0.55, desc="Generating ungrounded SmolVLM response")
     baseline_text = (
         MOD_C.generate_advice(pil_orig, structured_json=None)
         if run_baseline
         else "(Skipped)"
     )
+    if progress is not None:
+        progress(0.75, desc="Generating grounded SmolVLM response")
     ergovlm_text = MOD_C.generate_advice(pil_som, structured_json=ergo_json)
     ok, flags = MOD_C.consistency_gate(ergovlm_text, ergo_json)
 
@@ -565,6 +573,8 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline):
         f"**Saved compliant JPG:** `{jpg_path}` | "
         f"**Machine Learning CSV:** `{CSV_TRAINING_PATH}`"
     )
+    if progress is not None:
+        progress(1.0, desc="Coaching comparison complete")
 
     return (
         cv2.cvtColor(skel_bgr, cv2.COLOR_BGR2RGB),
@@ -738,7 +748,9 @@ def _run_selected_seg_vs_pose(case_selection):
     return image, table, f"### Case Study: {caption}\n\n{report}", jpg_path
 
 
-def _run_selected_coaching_comparison(case_selection):
+def _run_selected_coaching_comparison(
+    case_selection, progress=gr.Progress(track_tqdm=False)
+):
     image_rgb, caption = _load_benchmark_case(case_selection)
     (
         _,
@@ -748,7 +760,7 @@ def _run_selected_coaching_comparison(case_selection):
         baseline_text,
         grounded_text,
         perf_md,
-    ) = run_standing_ui(image_rgb, 10.0, 5.0, True)
+    ) = run_standing_ui(image_rgb, 10.0, 5.0, True, progress=progress)
     if spatial_image is None or som_image is None:
         raise gr.Error(json_or_error or "The Module C comparison could not be completed.")
     return (
@@ -892,7 +904,7 @@ with gr.Blocks(
                     out_ergo,
                     perf_out,
                 ],
-                queue=False,
+                queue=True,
             )
 
         with gr.Tab("Model Benchmark"):
@@ -1082,14 +1094,8 @@ with gr.Blocks(
                             grounded_out,
                             coaching_perf_md,
                         ],
-                        queue=False,
+                        queue=True,
                     )
-                    gr.Markdown(
-                        "**Generation rationale:** SANA-Sprint-style image editing is not "
-                        "used to alter assessment evidence. This is a design rationale, not "
-                        "a measured SANA-Sprint inference comparison."
-                    )
-
             gr.Markdown("---")
             gr.Markdown("## Cross-Module Comparison Summary")
             gr.Markdown(
@@ -1139,4 +1145,4 @@ if __name__ == "__main__":
 
     _gr_utils._json_schema_to_python_type = _patched_fn
 
-    demo.launch(share=True, debug=False)
+    demo.queue(default_concurrency_limit=1).launch(share=True, debug=False)
