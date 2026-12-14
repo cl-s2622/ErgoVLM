@@ -861,7 +861,7 @@ with gr.Blocks(
                 value=BENCHMARK_CASE_STUDIES,
                 columns=6,
                 rows=1,
-                height=480,
+                height="auto",
                 object_fit="contain",
                 selected_index=0,
                 allow_preview=False,
