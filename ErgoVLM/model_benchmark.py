@@ -55,7 +55,7 @@ def _draw_boxes(img_rgb, boxes, labels, title, color=(0, 180, 255)):
 
 
 def run_faster_rcnn(img_rgb):
-    """CIS606 object detection model 1: Faster R-CNN (Two-Stage CNN)."""
+    """Object detection model 1: Faster R-CNN (Two-Stage CNN)."""
     _reset_vram()
     model = torchvision.models.detection.fasterrcnn_resnet50_fpn(weights="DEFAULT").to(DEVICE).eval()
     tensor = F.to_tensor(Image.fromarray(img_rgb)).to(DEVICE)
@@ -94,7 +94,7 @@ def run_faster_rcnn(img_rgb):
 
 
 def run_ultralytics_detector(img_rgb, model_type="yolo"):
-    """CIS606 object detection models 2 and 3: YOLOv8 (One-Stage) and RT-DETR (Transformer)."""
+    """Object detection models 2 and 3: YOLOv8 (One-Stage) and RT-DETR (Transformer)."""
     from ultralytics import YOLO, RTDETR
 
     _reset_vram()
@@ -144,7 +144,7 @@ def run_ultralytics_detector(img_rgb, model_type="yolo"):
 
 
 def run_clip_zeroshot(img_rgb):
-    """CIS606 image classification model: CLIP (Zero-Shot Posture Classifier)."""
+    """Image classification model: CLIP (Zero-Shot Posture Classifier)."""
     _reset_vram()
     model_id = "openai/clip-vit-base-patch32"
     processor = CLIPProcessor.from_pretrained(model_id)
@@ -185,7 +185,7 @@ def run_clip_zeroshot(img_rgb):
 
 def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_standing_outputs/benchmark"):
     """
-    Run the CIS606 course model comparison:
+    Run the course model comparison:
     - Faster R-CNN vs YOLOv8n vs RT-DETR-L vs Florence-2 (used in this project)
     - CLIP zero-shot posture classification
     """
@@ -239,7 +239,7 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
     else:
         vis_florence = _draw_boxes(img_rgb, [], [], "Florence-2 (Connect in app.py)", (0, 230, 100))
 
-    # Assemble a 2x2 comparison grid and save a CIS606-compliant JPG (<= 1920x1080).
+    # Assemble a 2x2 comparison grid and save a compliant JPG (<= 1920x1080).
     h, w = img_rgb.shape[:2]
     grid_top = np.hstack([vis_frcnn, vis_yolo])
     grid_bot = np.hstack([vis_rtdetr, vis_florence])
@@ -250,16 +250,16 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
     if scale < 1.0:
         grid = cv2.resize(grid, (int(gw * scale), int(gh * scale)), interpolation=cv2.INTER_AREA)
 
-    jpg_path = os.path.join(save_dir, "cis606_model_comparison_grid.jpg")
+    jpg_path = os.path.join(save_dir, "model_comparison_grid.jpg")
     cv2.imwrite(jpg_path, cv2.cvtColor(grid, cv2.COLOR_RGB2BGR), [int(cv2.IMWRITE_JPEG_QUALITY), 90])
 
     df = pd.DataFrame(rows)
-    csv_path = os.path.join(save_dir, "cis606_model_benchmark.csv")
+    csv_path = os.path.join(save_dir, "model_benchmark.csv")
     df.to_csv(csv_path, index=False)
 
     report_md = (
         f"### CLIP Zero-Shot Posture Classification (Image Classification Baseline)\n{clip_md}\n\n"
-        f"> **Why not use CLIP as a replacement for ErgoVLM-Stand?**\n"
+        f"> **Why not use CLIP as a replacement for Ergo-Stand?**\n"
         f"> CLIP provides only whole-image probabilities. It cannot localize the standing desk or screen, "
         f"estimate neck flexion, or recommend a specific adjustment such as raising the screen by 8 cm.\n\n"
         f"---\n"

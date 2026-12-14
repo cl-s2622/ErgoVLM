@@ -145,9 +145,10 @@ class StandingKinematicModuleA:
         if knee_visible:
             edges += [("hip", "knee"), ("knee", "ankle")]
         for a, b in edges:
-            cv2.line(skel_vis, ipts[a], ipts[b], (0, 220, 255), 3)
+            cv2.line(skel_vis, ipts[a], ipts[b], (0, 220, 255), 5)
         for point in ipts.values():
-            cv2.circle(skel_vis, point, 5, (0, 0, 255), -1)
+            cv2.circle(skel_vis, point, 9, (0, 0, 0), -1)
+            cv2.circle(skel_vis, point, 6, (0, 0, 255), -1)
 
         kin_data = {
             "mode": "STANDING",
@@ -281,14 +282,14 @@ def draw_standing_counterfactual_som(bgr_img, kin_data, spatial_data):
     }
     neck_c = (0, 0, 255) if kin_data["neck_angle_deg"] > 20 else (0, 200, 0)
     trunk_c = (0, 0, 255) if kin_data["trunk_angle_deg"] > 15 else (0, 200, 0)
-    cv2.line(vis, pts["hip"], pts["shoulder"], trunk_c, 3)
-    cv2.line(vis, pts["shoulder"], pts["ear"], neck_c, 3)
-    cv2.line(vis, pts["shoulder"], pts["elbow"], (255, 255, 0), 3)
-    cv2.line(vis, pts["elbow"], pts["wrist"], (255, 255, 0), 3)
+    cv2.line(vis, pts["hip"], pts["shoulder"], trunk_c, 6)
+    cv2.line(vis, pts["shoulder"], pts["ear"], neck_c, 6)
+    cv2.line(vis, pts["shoulder"], pts["elbow"], (255, 255, 0), 4)
+    cv2.line(vis, pts["elbow"], pts["wrist"], (255, 255, 0), 4)
 
     def _dashed_h(y, label):
         for x in range(0, w, 20):
-            cv2.line(vis, (x, y), (min(x + 10, w), y), (0, 255, 0), 2)
+            cv2.line(vis, (x, y), (min(x + 10, w), y), (0, 255, 0), 3)
         cv2.putText(
             vis,
             label,
@@ -311,7 +312,7 @@ def draw_standing_counterfactual_som(bgr_img, kin_data, spatial_data):
         min(h, pts["hip"][1] + 120),
         20,
     ):
-        cv2.line(vis, (plumb_x, y), (plumb_x, min(y + 10, h)), (0, 255, 0), 2)
+        cv2.line(vis, (plumb_x, y), (plumb_x, min(y + 10, h)), (0, 255, 0), 3)
     cv2.putText(
         vis,
         "Target 3: Plumb Line",
@@ -321,6 +322,10 @@ def draw_standing_counterfactual_som(bgr_img, kin_data, spatial_data):
         (0, 255, 0),
         2,
     )
+
+    for point in pts.values():
+        cv2.circle(vis, point, 9, (0, 0, 0), -1)
+        cv2.circle(vis, point, 6, (255, 255, 255), -1)
 
     banner = (
         f"STANDING DESK | Neck: {kin_data['neck_angle_deg']}deg | "
@@ -405,7 +410,7 @@ class StandingCoachModuleC:
 # 5. Load models and build the Gradio step-preview interface
 # ==============================================================================
 print(
-    "[INIT] Loading ErgoVLM-Stand models "
+    "[INIT] Loading Ergo-Stand models "
     "(RTMPose-m + Florence-2-base + SmolVLM-500M)..."
 )
 MOD_A = StandingKinematicModuleA()
@@ -526,14 +531,14 @@ def _run_bench_wrapper(img_rgb):
 
 
 with gr.Blocks(
-    title="ErgoVLM-Stand | CIS606 Standing Desk Ergonomics & Model Benchmark"
+    title="Ergo-Stand | Standing Desk Ergonomics & Model Benchmark"
 ) as demo:
     gr.Markdown(
-        "# 🧍 ErgoVLM-Stand: Standing-Desk Ergonomic Coaching & CIS606 Model Analysis"
+        "# Ergo-Stand: Standing-Desk Ergonomic Coaching & Model Analysis"
     )
 
     with gr.Tabs():
-        with gr.Tab("Tab 1: ErgoVLM-Stand Workflow (Proposed System)"):
+        with gr.Tab("Ergo-Stand Workflow"):
             gr.Markdown(
                 "Step-by-step visual pipeline: **Input** -> "
                 "**Module A (RTMPose-m Kinematics)** -> "
@@ -566,7 +571,7 @@ with gr.Blocks(
                         value=True,
                         label="Compare with Ungrounded Baseline VLM",
                     )
-                    btn = gr.Button("Run ErgoVLM-Stand Pipeline", variant="primary")
+                    btn = gr.Button("Run Ergo-Stand Pipeline", variant="primary")
                 with gr.Column(scale=2):
                     perf_out = gr.Markdown(
                         "### Runtime, VRAM & Export Status\n*(Waiting for image...)*"
@@ -595,7 +600,7 @@ with gr.Blocks(
                     label="Baseline (Ungrounded SmolVLM-500M)", lines=4
                 )
                 out_ergo = gr.Textbox(
-                    label="ErgoVLM-Stand Coach (Dual-Grounded + Consistency Gate)",
+                    label="Ergo-Stand Coach (Dual-Grounded + Consistency Gate)",
                     lines=4,
                 )
 

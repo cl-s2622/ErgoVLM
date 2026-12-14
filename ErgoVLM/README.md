@@ -1,6 +1,6 @@
 # ErgoVLM
 
-ErgoVLM-Stand is a Gradio demo for standing-desk ergonomics. It combines
+Ergo-Stand is a Gradio demo for standing-desk ergonomics. It combines
 RTMPose-based pose estimation, Florence-2 workstation grounding, and
 SmolVLM-generated coaching advice. The displayed RULA/REBA values are simplified
 project metrics, not a clinical assessment.
@@ -34,7 +34,7 @@ create a public share URL by default. To explicitly enable one, set
 
 **Demo screenshot placeholder:** After running the app and completing an analysis,
 save a screenshot as `demo.png` and add it here with
-`![ErgoVLM-Stand demo](demo.png)`.
+`![Ergo-Stand demo](demo.png)`.
 
 ## Sample images
 
