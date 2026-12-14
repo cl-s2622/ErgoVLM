@@ -625,8 +625,8 @@ def _load_benchmark_case(case_selection):
 
 def _run_selected_benchmark(case_selection):
     image_rgb, caption = _load_benchmark_case(case_selection)
-    grid, table, report = _run_bench_wrapper(image_rgb)
-    return grid, table, f"### Case Study: {caption}\n\n{report}"
+    grid, table, report, jpg_path = _run_bench_wrapper(image_rgb)
+    return grid, table, f"### Case Study: {caption}\n\n{report}", jpg_path
 
 def _run_batch_6cases_benchmark():
     """Run six vision and ergonomic telemetry cases and export a summary CSV."""
@@ -637,7 +637,7 @@ def _run_batch_6cases_benchmark():
         with Image.open(image_path) as img:
             img_rgb = np.asarray(img.convert("RGB"))
         try:
-            _, df_case, _ = _run_bench_wrapper(img_rgb)
+            _, df_case, _, _ = _run_bench_wrapper(img_rgb)
             df_case["Case"] = caption
             all_rows.append(df_case)
         except Exception as e:
@@ -697,8 +697,8 @@ def _run_batch_6cases_benchmark():
 
 def _run_selected_seg_vs_pose(case_selection):
     image_rgb, caption = _load_benchmark_case(case_selection)
-    image, table, report = _run_seg_vs_pose_wrapper(image_rgb)
-    return image, table, f"### Case Study: {caption}\n\n{report}"
+    image, table, report, jpg_path = _run_seg_vs_pose_wrapper(image_rgb)
+    return image, table, f"### Case Study: {caption}\n\n{report}", jpg_path
 
 
 def _run_selected_coaching_comparison(case_selection):
@@ -911,6 +911,10 @@ with gr.Blocks(
                         format="jpeg",
                         label="Segmentation mask vs. pose keypoints (JPG)",
                         show_label=False,
+                        show_download_button=False,
+                    )
+                    seg_download = gr.DownloadButton(
+                        "Download comparison JPG (<= 1920 x 1080)"
                     )
                     seg_out_table = gr.Dataframe(
                         label="Module A metrics: latency, VRAM, joint angles, RULA / REBA"
@@ -920,7 +924,7 @@ with gr.Blocks(
                     seg_btn.click(
                         fn=_run_selected_seg_vs_pose,
                         inputs=[selected_case],
-                        outputs=[seg_out_img, seg_out_table, seg_out_md],
+                        outputs=[seg_out_img, seg_out_table, seg_out_md, seg_download],
                         queue=False,
                     )
 
@@ -950,6 +954,10 @@ with gr.Blocks(
                         format="jpeg",
                         label="Module B visual comparison grid",
                         show_label=False,
+                        show_download_button=False,
+                    )
+                    bench_download = gr.DownloadButton(
+                        "Download comparison JPG (<= 1920 x 1080)"
                     )
                     bench_table = gr.Dataframe(
                         label="Module B metrics: latency, VRAM, equipment coverage, verdict"
@@ -961,7 +969,7 @@ with gr.Blocks(
                     bench_btn.click(
                         fn=_run_selected_benchmark,
                         inputs=[selected_case],
-                        outputs=[bench_grid, bench_table, bench_md],
+                        outputs=[bench_grid, bench_table, bench_md, bench_download],
                         queue=False,
                     )
 

@@ -148,7 +148,7 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
     - Faster R-CNN vs YOLOv8n vs RT-DETR-L vs Florence-2 (used by the standalone system)
     """
     if img_rgb is None:
-        return None, pd.DataFrame(), "Select an image to benchmark the vision system."
+        return None, pd.DataFrame(), "Select an image to benchmark the vision system.", None
 
     os.makedirs(save_dir, exist_ok=True)
     rows = []
@@ -206,7 +206,12 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
         grid = cv2.resize(grid, (int(gw * scale), int(gh * scale)), interpolation=cv2.INTER_AREA)
 
     jpg_path = os.path.join(save_dir, "model_comparison_grid.jpg")
-    cv2.imwrite(jpg_path, cv2.cvtColor(grid, cv2.COLOR_RGB2BGR), [int(cv2.IMWRITE_JPEG_QUALITY), 90])
+    if not cv2.imwrite(
+        jpg_path,
+        cv2.cvtColor(grid, cv2.COLOR_RGB2BGR),
+        [int(cv2.IMWRITE_JPEG_QUALITY), 90],
+    ):
+        raise OSError(f"Could not save comparison image: {jpg_path}")
 
     df = pd.DataFrame(rows)
     csv_path = os.path.join(save_dir, "model_benchmark.csv")
@@ -227,7 +232,7 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
         f"their COCO labels do not cover standing desks or anti-fatigue mats. **SegFormer-B0** "
         f"produces masks, not joint points."
     )
-    return grid, df, report_md
+    return grid, df, report_md, os.path.abspath(jpg_path)
 
 import matplotlib
 matplotlib.use("Agg")
@@ -241,7 +246,7 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
     SegFormer-B0 (Semantic Mask) vs. RTMPose-m (Kinematics + RULA/REBA)
     """
     if img_rgb is None:
-        return None, pd.DataFrame(), "Please upload an image of a standing desk."
+        return None, pd.DataFrame(), "Please upload an image of a standing desk.", None
 
     os.makedirs(save_dir, exist_ok=True)
 
@@ -289,7 +294,12 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
                 (int(gw * scale), int(gh * scale)),
                 interpolation=cv2.INTER_AREA,
             )
-        return vis_seg, pd.DataFrame(), "RTMPose-m did not detect a person. Please choose an image with a clearly visible person."
+        return (
+            vis_seg,
+            pd.DataFrame(),
+            "RTMPose-m did not detect a person. Please choose an image with a clearly visible person.",
+            None,
+        )
 
     pose_title = (
         f"RTMPose-m [OURS] ({pose_ms}ms) | "
@@ -305,7 +315,12 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
         side_by_side = cv2.resize(side_by_side, (int(gw * scale), int(gh * scale)), interpolation=cv2.INTER_AREA)
 
     jpg_path = os.path.join(save_dir, "segformer_vs_rtmpose.jpg")
-    cv2.imwrite(jpg_path, cv2.cvtColor(side_by_side, cv2.COLOR_RGB2BGR), [int(cv2.IMWRITE_JPEG_QUALITY), 90])
+    if not cv2.imwrite(
+        jpg_path,
+        cv2.cvtColor(side_by_side, cv2.COLOR_RGB2BGR),
+        [int(cv2.IMWRITE_JPEG_QUALITY), 90],
+    ):
+        raise OSError(f"Could not save comparison image: {jpg_path}")
 
     comp_df = pd.DataFrame([
         {
@@ -340,7 +355,7 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
         f"enabling the Set-of-Mark counterfactual guide lines.\n"
         f"- **Comparison image (JPG, <= 1920 x 1080):** `{jpg_path}`"
     )
-    return side_by_side, comp_df, summary_md
+    return side_by_side, comp_df, summary_md, os.path.abspath(jpg_path)
 
 
 def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmark"):
