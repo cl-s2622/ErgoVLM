@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import threading
 import time
 
@@ -456,23 +457,181 @@ class StandingCoachModuleC:
             skip_special_tokens=True,
         )[0].strip()
 
-    @staticmethod
-    def consistency_gate(advice_text, metrics):
-        txt = advice_text.lower()
-        flags = []
-        if metrics["monitor_alignment"] == "too_low" and (
-            "lower the monitor" in txt or "monitor is too high" in txt
-        ):
-            flags.append("MONITOR_CONTRADICTION")
-        if metrics["standing_desk_height"] == "too_low" and (
-            "lower the desk" in txt or "desk is too high" in txt
-        ):
-            flags.append("DESK_HEIGHT_CONTRADICTION")
-        if metrics["neck_angle_deg"] > 20 and (
-            "good neck posture" in txt or "neutral neck" in txt
-        ):
-            flags.append("NECK_HALLUCINATION")
-        return len(flags) == 0, flags
+
+def consistency_gate_and_coach(
+    vlm_text: str, kin: dict, equip_tags: list[str]
+) -> tuple[str, str]:
+    """Reject hallucinations and non-actionable text; ground fallback in project metrics."""
+    text_clean = (vlm_text or "").strip()
+    lower = text_clean.lower()
+
+    forbidden = ["chair", "seat", "sit ", "sitting", "lumbar pillow", "backrest"]
+    has_sitting_hallucination = any(word in lower for word in forbidden) or bool(
+        re.search(r"\bsit\b", lower)
+    )
+
+    action_verbs = [
+        "raise",
+        "lower",
+        "adjust",
+        "move",
+        "keep",
+        "maintain",
+        "soften",
+        "shift",
+        "elevate",
+        "place",
+        "bring",
+    ]
+    has_action = any(verb in lower for verb in action_verbs)
+    is_too_short = len(text_clean) < 60
+    is_banner_echo = lower.startswith("standing desk |") or bool(
+        re.fullmatch(r"(\[[A-Z]\d+\][^\n,.]*[,.\s]*)+", text_clean)
+    )
+
+    flags = []
+    if has_sitting_hallucination:
+        flags.append("SITTING_HALLUCINATION")
+    if is_too_short:
+        flags.append("TOO_SHORT")
+    if not has_action:
+        flags.append("NO_ACTION_VERB")
+    if is_banner_echo:
+        flags.append("OCR_BANNER_ECHO")
+
+    if kin.get("monitor_alignment") == "too_low" and (
+        "lower the monitor" in lower or "monitor is too high" in lower
+    ):
+        flags.append("MONITOR_CONTRADICTION")
+    if kin.get("standing_desk_height") == "too_low" and (
+        "lower the desk" in lower or "desk is too high" in lower
+    ):
+        flags.append("DESK_HEIGHT_CONTRADICTION")
+    neck = float(kin.get("neck_angle_deg", kin.get("neck_flexion_deg", 0.0)))
+    if neck > 20 and ("good neck posture" in lower or "neutral neck" in lower):
+        flags.append("NECK_HALLUCINATION")
+
+    if not flags:
+        return "PASS", text_clean
+
+    rula = int(kin.get("rula_score", 1))
+    reba = int(kin.get("reba_score", 1))
+    trunk = float(kin.get("trunk_angle_deg", 0.0))
+    knee_status = kin.get("knee_status", "occluded_by_desk")
+    hip_shift = kin.get("weight_shift", kin.get("hip_shift_status", "balanced"))
+    tags = [str(tag).strip().lower() for tag in (equip_tags or []) if str(tag).strip()]
+    has_display = any(
+        any(term in tag for term in ("monitor", "screen", "laptop", "display"))
+        for tag in tags
+    )
+    has_keyboard = any("keyboard" in tag for tag in tags)
+    has_work_surface = any(
+        any(term in tag for term in ("desk", "keyboard", "work surface"))
+        for tag in tags
+    )
+    has_mat = any("mat" in tag for tag in tags)
+    grounded_items = []
+    if has_display:
+        grounded_items.append("display")
+    if has_work_surface:
+        grounded_items.append("desk/keyboard")
+    if has_mat:
+        grounded_items.append("anti-fatigue mat")
+    equipment_text = ", ".join(grounded_items) if grounded_items else "none detected"
+
+    tips = []
+    if neck > 20:
+        if has_display:
+            display_tip = (
+                f"1. Raise the grounded display to eye level; measured neck angle is "
+                f"{neck:.1f}°. If needed, place the detected laptop/monitor on a riser."
+            )
+            if has_keyboard:
+                display_tip += " Use the grounded keyboard separately."
+            tips.append(display_tip)
+        else:
+            tips.append(
+                f"1. Adjust your viewing position to reduce the measured {neck:.1f}° "
+                "neck angle; keep the screen near eye level."
+            )
+    elif neck > 10:
+        if has_display:
+            tips.append(
+                f"1. Slightly raise the grounded display toward eye level; measured neck "
+                f"angle is {neck:.1f}°."
+            )
+        else:
+            tips.append(
+                f"1. Adjust your viewing direction toward eye level; measured neck angle "
+                f"is {neck:.1f}°."
+            )
+    else:
+        tips.append(
+            f"1. Keep your head near neutral; measured neck angle is {neck:.1f}°."
+        )
+
+    desk_status = kin.get("standing_desk_height", "not_detected")
+    if desk_status == "too_low" and has_work_surface:
+        tips.append(
+            "2. Raise the grounded work surface toward elbow height so your forearms "
+            "can rest near horizontal."
+        )
+    elif desk_status == "too_high" and has_work_surface:
+        tips.append(
+            "2. Lower the grounded work surface toward elbow height to relax your shoulders."
+        )
+    elif rula >= 3 and has_work_surface:
+        tips.append(
+            "2. Adjust the grounded work surface so elbows stay near 90° and wrists remain neutral."
+        )
+    elif rula >= 3:
+        tips.append(
+            "2. Keep elbows near 90° and wrists neutral; adjust the work-surface height "
+            "if it is outside the camera view."
+        )
+    elif has_work_surface:
+        tips.append(
+            "2. Keep the grounded desk/keyboard near elbow height; the current RULA score is "
+            f"{rula}/7."
+        )
+    else:
+        tips.append(
+            f"2. Keep elbows near 90° and wrists neutral; current upper-limb RULA score is {rula}/7."
+        )
+
+    if knee_status == "locked_hyperextended":
+        mat_advice = (
+            " Use the grounded anti-fatigue mat if available."
+            if has_mat
+            else " Shift weight periodically between both feet."
+        )
+        tips.append(
+            "3. Soften locked knees with a small bend to reduce static loading."
+            + mat_advice
+        )
+    elif hip_shift != "balanced":
+        tips.append(
+            "3. Shift weight evenly across both feet; Module A detected an asymmetric "
+            "hip/weight shift."
+        )
+    elif reba >= 3:
+        tips.append(
+            "3. Keep ears, shoulders, hips, and ankles aligned over the plumb line, "
+            "and alternate stance periodically."
+        )
+
+    if has_sitting_hallucination:
+        reason = "Sitting Hallucination Caught"
+    elif is_too_short or not has_action or is_banner_echo:
+        reason = "OCR-Echo/Non-Actionable Output Caught"
+    else:
+        reason = "Consistency Contradiction Caught"
+    header = (
+        f"Grounded Coaching Plan ({reason}; project heuristic, not a clinical assessment)\n"
+        f"Neck: {neck:.1f}° | Trunk: {trunk:.1f}° | RULA: {rula}/7 | REBA: {reba}/15\n"
+        f"Module B grounded equipment: {equipment_text}"
+    )
+    return f"FALLBACK ({', '.join(flags)})", header + "\n" + "\n".join(tips)
 
 
 # ==============================================================================
@@ -541,7 +700,10 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline, progress=None)
     if progress is not None:
         progress(0.75, desc="Generating grounded SmolVLM response")
     ergovlm_text = MOD_C.generate_advice(pil_som, structured_json=ergo_json)
-    ok, flags = MOD_C.consistency_gate(ergovlm_text, ergo_json)
+    gate_status, ergovlm_text = consistency_gate_and_coach(
+        ergovlm_text, {**kin, **spa}, spa.get("labels", [])
+    )
+    is_consistent = gate_status == "PASS"
 
     latency_ms = round((time.time() - t0) * 1000, 1)
     peak_vram = (
@@ -552,7 +714,7 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline, progress=None)
 
     row = {
         **ergo_json,
-        "consistent": ok,
+        "consistent": is_consistent,
         "latency_ms": latency_ms,
         "peak_vram_gb": peak_vram,
         "jpg_file": jpg_path,
@@ -568,8 +730,7 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline, progress=None)
     perf_md = (
         f"**Device:** `{DEVICE}` | **Latency:** `{latency_ms} ms` | "
         f"**Peak VRAM:** `{peak_vram} GB`  \n"
-        f"**Consistency Gate:** "
-        f"`{'PASS' if ok else f'FLAGGED {flags}'}`  \n"
+        f"**Consistency Gate:** `{gate_status}`  \n"
         f"**Saved compliant JPG:** `{jpg_path}` | "
         f"**Machine Learning CSV:** `{CSV_TRAINING_PATH}`"
     )
@@ -654,7 +815,7 @@ def _run_selected_benchmark(case_selection):
     grid, table, report, jpg_path = _run_bench_wrapper(image_rgb)
     return grid, table, f"### Case Study: {caption}\n\n{report}", jpg_path
 
-def _run_batch_6cases_benchmark():
+def _run_batch_6cases_benchmark(progress=gr.Progress(track_tqdm=False)):
     """Run six vision and ergonomic telemetry cases and export a summary CSV."""
     all_rows = []
     failures = []
@@ -665,7 +826,8 @@ def _run_batch_6cases_benchmark():
         "Ergo Coverage",
     }
 
-    for image_path, caption in BENCHMARK_CASE_STUDIES:
+    for index, (image_path, caption) in enumerate(BENCHMARK_CASE_STUDIES):
+        progress(index / len(BENCHMARK_CASE_STUDIES), desc=f"Running {caption}")
         if not os.path.isfile(image_path):
             failures.append(f"- {caption}: image file not found (`{image_path}`).")
             continue
@@ -691,7 +853,8 @@ def _run_batch_6cases_benchmark():
         md = "No Module B benchmark results were produced; no summary CSV was written."
         if failures:
             md += "\n\n**Case failures:**\n" + "\n".join(failures)
-        return pd.DataFrame(), md, None
+        progress(1.0, desc="Batch benchmark complete")
+        return md, None
 
     raw_df = pd.concat(all_rows, ignore_index=True)
 
@@ -739,7 +902,8 @@ def _run_batch_6cases_benchmark():
     )
     if failures:
         md += "\n\n**Cases not included in the summary:**\n" + "\n".join(failures)
-    return summary_df, md, sum_csv
+    progress(1.0, desc="Batch benchmark complete")
+    return md, sum_csv
 
 
 def _run_selected_seg_vs_pose(case_selection):
@@ -1026,10 +1190,6 @@ with gr.Blocks(
                         "Run Module B Batch Benchmark (All 6 Cases)",
                         variant="secondary",
                     )
-                    gr.Markdown("#### Six-case Module B summary (mean and standard deviation)")
-                    batch_table = gr.Dataframe(
-                        label="Module B multi-case summary CSV"
-                    )
                     batch_md = gr.Markdown()
                     batch_csv = gr.DownloadButton(
                         "Download Module B summary CSV"
@@ -1038,8 +1198,8 @@ with gr.Blocks(
                     batch_btn.click(
                         fn=_run_batch_6cases_benchmark,
                         inputs=[],
-                        outputs=[batch_table, batch_md, batch_csv],
-                        queue=False,
+                        outputs=[batch_md, batch_csv],
+                        queue=True,
                     )
 
                 with gr.Tab("Module C: Grounded Coaching"):
