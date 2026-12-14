@@ -29,7 +29,7 @@ DTYPE = torch.float16 if DEVICE == "cuda" else torch.float32
 
 OUTPUT_DIR = "./ergovlm_standing_outputs"
 IMG_OUT_DIR = os.path.join(OUTPUT_DIR, "jpg_results")
-CSV_607_PATH = os.path.join(OUTPUT_DIR, "ergo_standing_for_607.csv")
+CSV_TRAINING_PATH = os.path.join(OUTPUT_DIR, "ergo_standing_for_training.csv")
 os.makedirs(IMG_OUT_DIR, exist_ok=True)
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -535,9 +535,9 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline):
     }
     df_new = pd.DataFrame([row])
     df_new.to_csv(
-        CSV_607_PATH,
+        CSV_TRAINING_PATH,
         mode="a",
-        header=not os.path.exists(CSV_607_PATH),
+        header=not os.path.exists(CSV_TRAINING_PATH),
         index=False,
     )
 
@@ -547,7 +547,7 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline):
         f"**Consistency Gate:** "
         f"`{'PASS' if ok else f'FLAGGED {flags}'}`  \n"
         f"**Saved compliant JPG:** `{jpg_path}` | "
-        f"**Machine Learning CSV:** `{CSV_607_PATH}`"
+        f"**Machine Learning CSV:** `{CSV_TRAINING_PATH}`"
     )
 
     return (
@@ -735,6 +735,18 @@ footer img[alt="logo"] {
 .gradio-container button[aria-label="Reset to default value"] {
     display: none !important;
 }
+
+#benchmark-case-gallery,
+#benchmark-case-gallery .gallery-container,
+#benchmark-case-gallery .grid-wrap,
+#benchmark-case-gallery .grid-container {
+    height: auto !important;
+    min-height: 0 !important;
+}
+
+#benchmark-case-gallery .grid-container {
+    grid-template-rows: max-content !important;
+}
 """
 
 
@@ -853,7 +865,7 @@ with gr.Blocks(
                 "| Module | Pipeline role | Main comparison |\n"
                 "| :--- | :--- | :--- |\n"
                 "| **A. Posture Kinematics** | Estimate body keypoints and ergonomic angles. | RTMPose-m vs. SegFormer-B0; pose-model alternatives. |\n"
-                "| **B. Equipment Grounding** | Locate standing-desk equipment and compare visual model families. | Florence-2 vs. Faster R-CNN / YOLOv8 / RT-DETR; CLIP classification baseline. |\n"
+                "| **B. Equipment Grounding** | Locate standing-desk equipment and compare visual model families. | Florence-2 vs. Faster R-CNN / YOLOv8 / RT-DETR. |\n"
                 "| **C. Grounded Coaching** | Turn measured posture and equipment into checked advice. | Ungrounded vs. grounded SmolVLM-500M. |"
             )
             gr.Markdown("### Select a standing-desk case study")
@@ -866,6 +878,7 @@ with gr.Blocks(
                 selected_index=0,
                 allow_preview=False,
                 interactive=False,
+                elem_id="benchmark-case-gallery",
                 label="Select a standing-desk case study",
                 show_label=False,
             )
@@ -922,8 +935,7 @@ with gr.Blocks(
                     gr.Markdown(
                         "### Module B: Equipment Grounding\n"
                         "Compare Florence-2 open-vocabulary grounding with closed-vocabulary "
-                        "detectors. CLIP is included as an image-level classification baseline, "
-                        "not as a source of equipment boxes or joint coordinates."
+                        "detectors using equipment coverage, latency, and VRAM."
                     )
                     bench_btn = gr.Button(
                         "Compare Module B Models on Selected Case", variant="primary"
@@ -940,7 +952,7 @@ with gr.Blocks(
                         label="Module B metrics: latency, VRAM, equipment coverage, verdict"
                     )
                     bench_md = gr.Markdown(
-                        label="CLIP classification results and export paths"
+                        label="Module B model rationale and export paths"
                     )
 
                     bench_btn.click(
@@ -1060,7 +1072,7 @@ with gr.Blocks(
                 "| Module | Selected model(s) | Comparison and decision |\n"
                 "| :--- | :--- | :--- |\n"
                 "| **A. Posture Kinematics** | **RTMPose-m** | Compared with SegFormer-B0; ViTPose and MediaPipe Pose remain integration alternatives without measured head-to-head results. |\n"
-                "| **B. Equipment Grounding** | **Florence-2-base** | Compared with Faster R-CNN, YOLOv8, and RT-DETR for open-vocabulary equipment coverage; CLIP is a classification-only baseline. |\n"
+                "| **B. Equipment Grounding** | **Florence-2-base** | Compared with Faster R-CNN, YOLOv8, and RT-DETR for open-vocabulary equipment coverage. |\n"
                 "| **C. Grounded Coaching** | **SmolVLM-500M + consistency gate** | Compared with ungrounded SmolVLM using the same model; structured measurements and spatial evidence ground its advice. |"
             )
 if __name__ == "__main__":

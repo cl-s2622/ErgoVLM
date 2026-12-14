@@ -7,7 +7,6 @@ import pandas as pd
 from PIL import Image
 import torchvision
 from torchvision.transforms import functional as F
-from transformers import CLIPProcessor, CLIPModel
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -143,51 +142,10 @@ def run_ultralytics_detector(img_rgb, model_type="yolo"):
     }
 
 
-def run_clip_zeroshot(img_rgb):
-    """Image classification model: CLIP (Zero-Shot Posture Classifier)."""
-    _reset_vram()
-    model_id = "openai/clip-vit-base-patch32"
-    processor = CLIPProcessor.from_pretrained(model_id)
-    model = CLIPModel.from_pretrained(model_id).to(DEVICE).eval()
-
-    prompts = [
-        "a person standing at a standing desk with good upright ergonomic posture",
-        "a person standing at a desk with forward head posture looking down at screen",
-        "a person standing at a desk with hunched shoulders and high wrist strain",
-        "a person leaning heavily on one leg while standing at a desk",
-    ]
-    pil_img = Image.fromarray(img_rgb)
-    inputs = processor(text=prompts, images=pil_img, return_tensors="pt", padding=True).to(DEVICE)
-
-    t0 = time.perf_counter()
-    with torch.no_grad():
-        outputs = model(**inputs)
-        probs = outputs.logits_per_image.softmax(dim=1)[0].cpu().numpy()
-    latency_ms = round((time.perf_counter() - t0) * 1000, 1)
-    vram_mb = _measure_vram_mb()
-
-    short_labels = ["Good Upright Posture", "Forward Head / Looking Down", "Hunched / Wrist Strain", "Asymmetric Leaning"]
-    clip_summary = "\n".join([f"- **{lbl}**: `{p*100:.1f}%`" for lbl, p in zip(short_labels, probs)])
-
-    del model, processor
-    _reset_vram()
-    return clip_summary, {
-        "Model (Course Topic)": "CLIP ViT-B/32 (Classification)",
-        "Paradigm": "Dual-Encoder Zero-Shot",
-        "Latency (ms)": latency_ms,
-        "Peak VRAM (MB)": vram_mb,
-        "Standing Desk?": "No Bounding Box",
-        "Anti-Fatigue Mat?": "No Bounding Box",
-        "Ergo Coverage": "Global Label Only",
-        "Verdict": "Rejected: No joint angles or cm-level advice",
-    }
-
-
 def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_standing_outputs/benchmark"):
     """
     Run the Model Comparison:
     - Faster R-CNN vs YOLOv8n vs RT-DETR-L vs Florence-2 (used in this project)
-    - CLIP zero-shot posture classification
     """
     if img_rgb is None:
         return None, pd.DataFrame(), "Select a case-study image in the app."
@@ -203,9 +161,6 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
 
     vis_rtdetr, r_rtdetr = run_ultralytics_detector(img_rgb, "rtdetr")
     rows.append(r_rtdetr)
-
-    clip_md, r_clip = run_clip_zeroshot(img_rgb)
-    rows.append(r_clip)
 
     # If provided, benchmark the main pipeline's Florence-2 detector as the fourth panel.
     if florence_fn is not None:
@@ -258,11 +213,6 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
     df.to_csv(csv_path, index=False)
 
     report_md = (
-        f"### CLIP Zero-Shot Posture Classification (Image Classification Baseline)\n{clip_md}\n\n"
-        f"> **Why not use CLIP as a replacement for Ergo-Stand?**\n"
-        f"> CLIP provides only whole-image probabilities. It cannot localize the standing desk or screen, "
-        f"estimate neck flexion, or recommend a specific adjustment such as raising the screen by 8 cm.\n\n"
-        f"---\n"
         f"**Research artifacts exported automatically:**\n"
         f"- 2x2 comparison grid (JPG, <= 1920 x 1080): `{jpg_path}`\n"
         f"- Quantitative benchmark data (CSV): `{csv_path}`\n\n"
@@ -274,9 +224,8 @@ def run_course_model_benchmark(img_rgb, florence_fn=None, save_dir="ergovlm_stan
         f"- **Module C — Grounded Coaching:** SmolVLM-500M turns measured posture and "
         f"grounded equipment into advice; the consistency gate checks it against those inputs.\n"
         f"- **Faster R-CNN, YOLOv8, and RT-DETR** are useful detection baselines, but "
-        f"their COCO labels do not cover standing desks or anti-fatigue mats. **CLIP** "
-        f"provides image-level class scores rather than the locations and joint geometry "
-        f"needed for specific adjustments. **SegFormer-B0** produces masks, not joint points."
+        f"their COCO labels do not cover standing desks or anti-fatigue mats. **SegFormer-B0** "
+        f"produces masks, not joint points."
     )
     return grid, df, report_md
 
@@ -396,7 +345,15 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
 
     dfs = []
     if os.path.exists(bench_csv):
-        dfs.append(pd.read_csv(bench_csv))
+        bench_df = pd.read_csv(bench_csv)
+        if "Model (Course Topic)" in bench_df.columns:
+            # Hide CLIP rows from benchmark files saved before its removal.
+            bench_df = bench_df.loc[
+                ~bench_df["Model (Course Topic)"]
+                .astype(str)
+                .str.contains("CLIP", case=False, na=False)
+            ]
+        dfs.append(bench_df)
     if os.path.exists(seg_csv):
         s_df = pd.read_csv(seg_csv)[["Model (Course Topic)", "Latency (ms)", "Peak VRAM (MB)", "Verdict"]]
         dfs.append(s_df)
@@ -405,6 +362,8 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
         return None, pd.DataFrame(), "No benchmark data found. Run a model comparison in **Tab 2 (Model Benchmark)** or use the button above first."
 
     all_df = pd.concat(dfs, ignore_index=True).drop_duplicates(subset=["Model (Course Topic)"], keep="last")
+    if all_df.empty:
+        return None, pd.DataFrame(), "No current Module A or B results found. Run a comparison first."
 
     # Plot latency (ms) and peak VRAM (MB) in separate panels.
     models = [m.split(" (")[0] for m in all_df["Model (Course Topic)"]]
