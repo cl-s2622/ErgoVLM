@@ -908,7 +908,7 @@ with gr.Blocks(
                     )
                     seg_out_img = gr.Image(
                         type="numpy",
-                        format="jpeg",
+                        format="webp",
                         label="Segmentation mask vs. pose keypoints (JPG)",
                         show_label=False,
                         show_download_button=False,
@@ -951,7 +951,7 @@ with gr.Blocks(
                     )
                     bench_grid = gr.Image(
                         type="numpy",
-                        format="jpeg",
+                        format="webp",
                         label="Module B visual comparison grid",
                         show_label=False,
                         show_download_button=False,
