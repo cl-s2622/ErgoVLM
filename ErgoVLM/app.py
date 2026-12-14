@@ -667,7 +667,8 @@ with gr.Blocks(
             with gr.Tab("Comparison Results & Analysis"):
                 gr.Markdown(
                     "## 📊 CIS606 Course Model Comparison Results & Architecture Selection\n"
-                    "此分頁整合所有課堂模型的實測對比成果，自動產出論文與簡報可直接使用的 **JPG 視覺化圖表**。"
+                    "This tab combines benchmark results for the course models and automatically generates "
+                    "**JPG visualizations** ready for reports and presentations."
                 )
 
                 # --- Part A: SegFormer vs RTMPose-m ---

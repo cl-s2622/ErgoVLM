@@ -277,15 +277,15 @@ from transformers import SegformerImageProcessor, SegformerForSemanticSegmentati
 
 def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_outputs/benchmark"):
     """
-    課堂模型對比（圖像分割課 vs. 本專案骨架運動學）：
+    Course model comparison (image segmentation vs. this project's pose kinematics):
     SegFormer-B0 (Semantic Mask) vs. RTMPose-m (Kinematics + RULA/REBA)
     """
     if img_rgb is None:
-        return None, pd.DataFrame(), "請先上傳一張站立式辦公桌圖片。"
+        return None, pd.DataFrame(), "Please upload an image of a standing desk."
 
     os.makedirs(save_dir, exist_ok=True)
 
-    # 1. 跑 SegFormer-B0 (圖像分割課)
+    # 1. Run SegFormer-B0 (image segmentation model).
     _reset_vram()
     model_id = "nvidia/segformer-b0-finetuned-ade-512-512"
     processor = SegformerImageProcessor.from_pretrained(model_id)
@@ -314,14 +314,14 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
     del model, processor
     _reset_vram()
 
-    # 2. 跑 RTMPose-m (本專案 Module A)
+    # 2. Run RTMPose-m (Module A from this project).
     t1 = time.perf_counter()
     kin_data, skel_rgb = rtmpose_fn(img_rgb)
     pose_ms = round((time.perf_counter() - t1) * 1000, 1)
     pose_vram = _measure_vram_mb()
 
     if kin_data is None:
-        return vis_seg, pd.DataFrame(), "RTMPose-m 未偵測到人體，請換一張人物較完整的照片。"
+        return vis_seg, pd.DataFrame(), "RTMPose-m did not detect a person. Please choose an image with a clearly visible person."
 
     pose_title = (
         f"RTMPose-m [OURS] ({pose_ms}ms) | "
@@ -329,7 +329,7 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
     )
     vis_pose = _draw_boxes(skel_rgb, [], [], pose_title, (0, 230, 100))
 
-    # 3. 左右並排拼接並存成符合 CIS606 規定的 JPG (<= 1920x1080)
+    # 3. Place the panels side by side and save a CIS606-compliant JPG (<= 1920x1080).
     side_by_side = np.hstack([vis_seg, vis_pose])
     gh, gw = side_by_side.shape[:2]
     scale = min(1920 / gw, 1080 / gh, 1.0)
@@ -360,22 +360,25 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
         },
     ])
 
-    # 同步把 SegFormer 與 RTMPose-m 寫入主 CSV 供總覽圖表使用
+    # Save both SegFormer and RTMPose-m results to the main CSV for dashboard charts.
     csv_path = os.path.join(save_dir, "cis606_segformer_vs_rtmpose.csv")
     comp_df.to_csv(csv_path, index=False)
 
     summary_md = (
-        f"### ✅ 分割遮罩 vs. 骨架運動學對比完成\n"
-        f"- **SegFormer-B0** 雖然能切出人物與桌面輪廓，但缺少「耳、肩、髖、膝、踝」解剖學關節座標，無法直接計算 RULA/REBA 風險分數。\n"
-        f"- **RTMPose-m（本專案採用）** 直接輸出精準關節角度，延遲僅 **`{pose_ms} ms`**，可無縫驅動 Set-of-Mark 反事實引導線。\n"
-        f"- **已自動匯出論文圖檔（JPG, $\\le 1920\\times1080$）：** `{jpg_path}`"
+        f"### ✅ Segmentation Mask vs. Pose Kinematics Comparison Complete\n"
+        f"- **SegFormer-B0** can segment people and desk outlines, but lacks anatomical keypoint coordinates "
+        f"(ear, shoulder, hip, knee, ankle) needed to calculate RULA/REBA risk scores.\n"
+        f"- **RTMPose-m (used in this project)** provides accurate joint angles in **`{pose_ms} ms`**, "
+        f"enabling the Set-of-Mark counterfactual guide lines.\n"
+        f"- **Report image exported automatically (JPG, <= 1920 x 1080):** `{jpg_path}`"
     )
     return side_by_side, comp_df, summary_md
 
 
 def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmark"):
     """
-    讀取 Tab 2 與 SegFormer 的實測 CSV，自動繪製論文級 Latency / VRAM 比較長條圖 (JPG)
+    Read benchmark CSVs from Tab 2 and SegFormer and generate publication-quality
+    latency/VRAM comparison charts (JPG).
     """
     bench_csv = os.path.join(save_dir, "cis606_model_benchmark.csv")
     seg_csv = os.path.join(save_dir, "cis606_segformer_vs_rtmpose.csv")
@@ -388,11 +391,11 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
         dfs.append(s_df)
 
     if not dfs:
-        return None, pd.DataFrame(), "⚠️ 尚未找到實測數據！請先在 **Tab 2 (Model Benchmark)** 或上方按鈕跑一次模型比較。"
+        return None, pd.DataFrame(), "⚠️ No benchmark data found. Run a model comparison in **Tab 2 (Model Benchmark)** or use the button above first."
 
     all_df = pd.concat(dfs, ignore_index=True).drop_duplicates(subset=["Model (Course Topic)"], keep="last")
 
-    # 繪製雙子圖：Latency (ms) + Peak VRAM (MB)
+    # Plot latency (ms) and peak VRAM (MB) in separate panels.
     models = [m.split(" (")[0] for m in all_df["Model (Course Topic)"]]
     latencies = pd.to_numeric(all_df["Latency (ms)"], errors="coerce").fillna(0).tolist()
     vrams = pd.to_numeric(all_df["Peak VRAM (MB)"], errors="coerce").fillna(0).tolist()
@@ -423,8 +426,8 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
     chart_rgb = cv2.cvtColor(chart_bgr, cv2.COLOR_BGR2RGB)
 
     status_md = (
-        f"### 📊 已載入 `{len(all_df)}` 個課堂模型實測數據\n"
-        f"- **綠色長條** 代表本專案最終採用之模組（`RTMPose-m` + `Florence-2`）。\n"
-        f"- **論文/簡報用比較圖已自動匯出：** `{chart_path}`"
+        f"### 📊 Loaded `{len(all_df)}` course-model benchmark results\n"
+        f"- **Green bars** indicate the modules used by this project (`RTMPose-m` + `Florence-2`).\n"
+        f"- **Comparison chart for reports and presentations exported automatically:** `{chart_path}`"
     )
     return chart_rgb, all_df, status_md
