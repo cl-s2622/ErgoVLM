@@ -370,26 +370,47 @@ def load_benchmark_results_dashboard(save_dir="ergovlm_standing_outputs/benchmar
     vrams = pd.to_numeric(all_df["Peak VRAM (MB)"], errors="coerce").fillna(0).tolist()
     colors = ["#10b981" if ("Florence" in m or "RTMPose" in m) else "#64748b" for m in models]
 
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.8), dpi=130)
+    with plt.rc_context(
+        {
+            "font.family": "sans-serif",
+            "font.size": 9,
+            "axes.titlesize": 12,
+            "axes.titleweight": "bold",
+            "axes.labelsize": 10,
+            "xtick.labelsize": 9,
+            "ytick.labelsize": 9,
+        }
+    ):
+        fig, axes = plt.subplots(1, 2, figsize=(13, 4.8), dpi=130)
 
-    axes[0].barh(models, latencies, color=colors)
-    axes[0].set_title("Inference Latency (ms) — Lower is Better", fontsize=11, fontweight="bold")
-    axes[0].set_xlabel("Latency (ms)")
-    axes[0].invert_yaxis()
-    for i, v in enumerate(latencies):
-        axes[0].text(v + max(latencies) * 0.015, i, f"{v:.1f} ms", va="center", fontsize=9)
+        axes[0].barh(models, latencies, color=colors)
+        axes[0].set_title("Inference Latency (ms) — Lower is Better")
+        axes[0].set_xlabel("Latency (ms)")
+        axes[0].invert_yaxis()
+        for i, v in enumerate(latencies):
+            axes[0].text(
+                v + max(latencies) * 0.015,
+                i,
+                f"{v:.1f} ms",
+                va="center",
+            )
 
-    axes[1].barh(models, vrams, color=colors)
-    axes[1].set_title("Peak GPU VRAM (MB) — Green = Selected in CIS606 System", fontsize=11, fontweight="bold")
-    axes[1].set_xlabel("Peak VRAM (MB)")
-    axes[1].invert_yaxis()
-    for i, v in enumerate(vrams):
-        axes[1].text(v + max(max(vrams), 1) * 0.015, i, f"{v:.1f} MB", va="center", fontsize=9)
+        axes[1].barh(models, vrams, color=colors)
+        axes[1].set_title("Peak GPU VRAM (MB) — Green = Selected in CIS606 System")
+        axes[1].set_xlabel("Peak VRAM (MB)")
+        axes[1].invert_yaxis()
+        for i, v in enumerate(vrams):
+            axes[1].text(
+                v + max(max(vrams), 1) * 0.015,
+                i,
+                f"{v:.1f} MB",
+                va="center",
+            )
 
-    plt.tight_layout()
-    chart_path = os.path.join(save_dir, "benchmark_charts.jpg")
-    fig.savefig(chart_path, format="jpg", pil_kwargs={"quality": 90})
-    plt.close(fig)
+        plt.tight_layout()
+        chart_path = os.path.join(save_dir, "benchmark_charts.jpg")
+        fig.savefig(chart_path, format="jpg", pil_kwargs={"quality": 90})
+        plt.close(fig)
 
     chart_bgr = cv2.imread(chart_path)
     chart_rgb = cv2.cvtColor(chart_bgr, cv2.COLOR_BGR2RGB)
