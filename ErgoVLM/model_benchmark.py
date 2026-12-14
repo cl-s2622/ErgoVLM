@@ -1,5 +1,6 @@
 import os
 import time
+import warnings
 import cv2
 import torch
 import numpy as np
@@ -253,7 +254,18 @@ def run_segformer_vs_rtmpose(img_rgb, rtmpose_fn, save_dir="ergovlm_standing_out
     # 1. Run SegFormer-B0 (image segmentation model).
     _reset_vram()
     model_id = "nvidia/segformer-b0-finetuned-ade-512-512"
-    processor = SegformerImageProcessor.from_pretrained(model_id)
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message=(
+                r"The following named arguments are not valid for "
+                r"`SegformerImageProcessor.__init__` and were ignored: "
+                r"'feature_extractor_type'"
+            ),
+            category=UserWarning,
+            module=r"transformers\.utils\.deprecation",
+        )
+        processor = SegformerImageProcessor.from_pretrained(model_id)
     model = SegformerForSemanticSegmentation.from_pretrained(model_id).to(DEVICE).eval()
 
     pil_img = Image.fromarray(img_rgb)
