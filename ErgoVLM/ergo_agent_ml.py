@@ -150,7 +150,7 @@ def load_or_build_ergo_dataset(
 
 
 # ==============================================================================
-# CIS 607 Module A: Unsupervised Learning (PCA + K-Means Posture Discovery)
+# Module A: Unsupervised Learning (PCA + K-Means Posture Discovery)
 # ==============================================================================
 def run_unsupervised_posture_discovery(
     n_clusters=3,
@@ -230,7 +230,7 @@ def run_unsupervised_posture_discovery(
 
     img_rgb = cv2.cvtColor(cv2.imread(jpg_path), cv2.COLOR_BGR2RGB)
     summary_md = (
-        f"### Unsupervised Posture Pattern Discovery (CIS 607)\n"
+        f"### Unsupervised Posture Pattern Discovery\n"
         f"- **Dataset:** `{len(df)}` standing-desk records (`{n_real}` real Ergo-Stand logs + `{n_synth}` biomechanically grounded samples).\n"
         f"- **Dimensionality Reduction (PCA):** PC1 + PC2 explain **`{(var_ratio[0]+var_ratio[1])*100:.1f}%`** of total posture variance.\n"
         f"- **Clustering (K-Means, k={k}):** Silhouette Score = **`{sil}`**.\n"
@@ -240,7 +240,7 @@ def run_unsupervised_posture_discovery(
 
 
 # ==============================================================================
-# CIS 607 Module B: Supervised Learning & Reminder-Satisfaction Benchmark
+# Module B: Supervised Learning & Reminder-Satisfaction Benchmark
 # ==============================================================================
 def run_supervised_ml_benchmark(
     csv_path="./ergovlm_standing_outputs/ergo_standing_for_training.csv",
@@ -304,7 +304,7 @@ def run_supervised_ml_benchmark(
 
         rows.append(
             {
-                "ML Model (CIS 607)": name,
+                "ML Model": name,
                 "Accuracy (%)": acc,
                 "Macro-F1 (%)": macro_f1,
                 "HIGH-Risk Recall (%)": high_recall,
@@ -321,7 +321,7 @@ def run_supervised_ml_benchmark(
 
     # 3-panel compliant JPG chart (<= 1920x1080)
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=120)
-    short_names = [m.replace(" (Ensemble)", "").replace(" (RBF Kernel)", "") for m in res_df["ML Model (CIS 607)"]]
+    short_names = [m.replace(" (Ensemble)", "").replace(" (RBF Kernel)", "") for m in res_df["ML Model"]]
     x_pos = np.arange(len(res_df))
     w = 0.26
 
@@ -385,7 +385,7 @@ def run_supervised_ml_benchmark(
 
     img_rgb = cv2.cvtColor(cv2.imread(jpg_path), cv2.COLOR_BGR2RGB)
     summary_md = (
-        f"### Supervised Reminder-Satisfaction Benchmark (CIS 607)\n"
+        f"### Supervised Reminder-Satisfaction Benchmark\n"
         f"- **Selected Real-Time Reminder Engine:** **`{best_model_name}`** "
         f"(Reminder Trigger F1: **`{best_rem_f1}%`**, Critical Miss `HIGH->LOW`: **`0`**).\n"
         f"- **Why Models Differ for User Reminders:** All 4 models achieve zero critical misses, "
@@ -398,7 +398,7 @@ def run_supervised_ml_benchmark(
 
 
 # ==============================================================================
-# CIS 607 Module C: AI Logic, Search, Timing Control & Tiered Notification Agent
+# Module C: AI Logic, Search, Timing Control & Tiered Notification Agent
 # ==============================================================================
 def run_ai_planning_agent(
     neck_deg: float,

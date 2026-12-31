@@ -1562,9 +1562,9 @@ with gr.Blocks(
                 "| **C. Grounded Coaching** | **SmolVLM-500M + consistency gate** | Compared with ungrounded SmolVLM using the same model; structured measurements and spatial evidence ground its advice. |"
             )
 
-        with gr.Tab("ErgoAgent (CIS 607 AI & ML)"):
+        with gr.Tab("ErgoAgent (AI & ML)"):
             gr.Markdown(
-                "## ErgoAgent: Hybrid AI & Machine Learning Coaching Engine (CIS 607)\n"
+                "## ErgoAgent: Hybrid AI & Machine Learning Coaching Engine\n"
                 "Extends Ergo-Stand's telemetry (`ergo_standing_for_training.csv`) with "
                 "**Unsupervised Learning (PCA + K-Means)**, **Supervised Learning Benchmark "
                 "(Logistic Regression, k-NN, SVM, Random Forest)**, and **AI Logic & Utility-Based Planning**."
