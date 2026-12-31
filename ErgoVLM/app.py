@@ -22,6 +22,11 @@ from model_benchmark import (
     run_course_model_benchmark,
     run_segformer_vs_rtmpose,
 )
+from ergo_agent_ml import (
+    run_ai_planning_agent,
+    run_supervised_ml_benchmark,
+    run_unsupervised_posture_discovery,
+)
 
 
 # ==============================================================================
@@ -1556,6 +1561,95 @@ with gr.Blocks(
                 "| **B. Equipment Grounding** | **Florence-2-base** | Compared with Faster R-CNN, YOLOv8, and RT-DETR for open-vocabulary equipment coverage. |\n"
                 "| **C. Grounded Coaching** | **SmolVLM-500M + consistency gate** | Compared with ungrounded SmolVLM using the same model; structured measurements and spatial evidence ground its advice. |"
             )
+
+        with gr.Tab("ErgoAgent (CIS 607 AI & ML)"):
+            gr.Markdown(
+                "## ErgoAgent: Hybrid AI & Machine Learning Coaching Engine (CIS 607)\n"
+                "Extends Ergo-Stand's telemetry (`ergo_standing_for_training.csv`) with "
+                "**Unsupervised Learning (PCA + K-Means)**, **Supervised Learning Benchmark "
+                "(Logistic Regression, k-NN, SVM, Random Forest)**, and **AI Logic & Utility-Based Planning**."
+            )
+            with gr.Tabs():
+                with gr.Tab("1. Unsupervised Discovery (PCA + K-Means)"):
+                    gr.Markdown(
+                        "### Unsupervised Posture Archetype Discovery\n"
+                        "Applies **PCA** dimensionality reduction and **K-Means** clustering "
+                        "to discover standing fatigue and posture archetypes."
+                    )
+                    k_slider = gr.Slider(
+                        2, 5, value=3, step=1, label="Number of Clusters (k)"
+                    )
+                    unsup_btn = gr.Button(
+                        "Run PCA + K-Means Posture Discovery", variant="primary"
+                    )
+                    unsup_img = gr.Image(
+                        type="numpy",
+                        label="PCA + K-Means Cluster Scatter Plot (JPG)",
+                        show_label=False,
+                    )
+                    unsup_dl = gr.DownloadButton("Download Cluster Plot JPG")
+                    unsup_df = gr.Dataframe(label="Cluster Biomechanical Profiles")
+                    unsup_md = gr.Markdown()
+
+                    unsup_btn.click(
+                        fn=run_unsupervised_posture_discovery,
+                        inputs=[k_slider],
+                        outputs=[unsup_img, unsup_df, unsup_md, unsup_dl],
+                        queue=False,
+                    )
+
+                with gr.Tab("2. Supervised ML Benchmark (LR / k-NN / SVM / RF)"):
+                    gr.Markdown(
+                        "### Supervised Ergonomic Risk Prediction (5-Fold Stratified CV)\n"
+                        "Benchmarks **Logistic Regression**, **k-NN**, **SVM (RBF Kernel)**, "
+                        "and **Random Forest (Ensemble)** on standing-desk biomechanical telemetry."
+                    )
+                    sup_btn = gr.Button(
+                        "Run 5-Fold Supervised ML Benchmark", variant="primary"
+                    )
+                    sup_img = gr.Image(
+                        type="numpy",
+                        label="Supervised CV Performance & Confusion Matrix (JPG)",
+                        show_label=False,
+                    )
+                    sup_dl = gr.DownloadButton("Download ML Benchmark Chart JPG")
+                    sup_df = gr.Dataframe(label="5-Fold CV Accuracy, Macro-F1 & Latency")
+                    sup_md = gr.Markdown()
+
+                    sup_btn.click(
+                        fn=run_supervised_ml_benchmark,
+                        inputs=[],
+                        outputs=[sup_img, sup_df, sup_md, sup_dl],
+                        queue=False,
+                    )
+
+                with gr.Tab("3. AI Logic & Planning Coaching Agent"):
+                    gr.Markdown(
+                        "### Autonomous Intervention Planner (Logic Rules + Best-First Utility Search)\n"
+                        "Adjust the current standing-desk state to inspect the triggered **First-Order Logic Rules** "
+                        "and the **Utility-Prioritized Intervention Plan**."
+                    )
+                    with gr.Row():
+                        ag_neck = gr.Slider(0, 60, value=32.0, step=1.0, label="Neck Flexion Angle (deg)")
+                        ag_trunk = gr.Slider(0, 35, value=14.0, step=1.0, label="Trunk Flexion Angle (deg)")
+                        ag_elbow = gr.Slider(60, 130, value=108.0, step=1.0, label="Elbow Angle (deg)")
+                        ag_mins = gr.Slider(0, 120, value=50.0, step=5.0, label="Continuous Standing (min)")
+                    with gr.Row():
+                        ag_knee = gr.Checkbox(value=True, label="Locked Knees (>175 deg)")
+                        ag_asym = gr.Checkbox(value=True, label="Asymmetric Hip Weight Shift")
+                        ag_low_scr = gr.Checkbox(value=True, label="Active Display Too Low (>5% below eye)")
+                    plan_btn = gr.Button(
+                        "Generate Prioritized AI Coaching Plan", variant="primary"
+                    )
+                    plan_df = gr.Dataframe(label="Prioritized Intervention Plan (Best-First Utility Search)")
+                    plan_md = gr.Markdown()
+
+                    plan_btn.click(
+                        fn=run_ai_planning_agent,
+                        inputs=[ag_neck, ag_trunk, ag_elbow, ag_knee, ag_asym, ag_low_scr, ag_mins],
+                        outputs=[plan_df, plan_md],
+                        queue=False,
+                    )
 if __name__ == "__main__":
     # Fix bool schema compatibility between Gradio and newer Pydantic versions.
     import gradio_client.utils as _gr_utils

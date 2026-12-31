@@ -47,6 +47,14 @@ charts; Module C shows end-to-end latency and VRAM with its coaching result. The
 source images are preserved unchanged. Confirm reuse rights before
 redistributing them.
 
+## ErgoAgent AI and ML module
+
+The **ErgoAgent (CIS 607 AI & ML)** tab adds PCA and K-Means posture discovery,
+a five-fold supervised model benchmark, and a local rule-and-utility-based
+intervention planner. It reads the standing telemetry CSV under
+`ergovlm_standing_outputs/` and augments small datasets with synthetic
+biomechanical samples for reliable demonstrations.
+
 ## Pose model selection
 
 The decision matrix compares RTMPose-m with ViTPose and MediaPipe Pose.
