@@ -1625,31 +1625,40 @@ with gr.Blocks(
 
                 with gr.Tab("3. AI Logic & Planning Coaching Agent"):
                     gr.Markdown(
-                        "### Autonomous Intervention Planner (Logic Rules + Best-First Utility Search)\n"
-                        "Adjust the current standing-desk state to inspect the triggered **First-Order Logic Rules** "
-                        "and the **Utility-Prioritized Intervention Plan**."
+                        "### Autonomous Intervention Planner (Logic Rules + Utility Search + Timing Control)\n"
+                        "Adjust posture state and **Timing Control** parameters (Persistence Window, Cooldown, Focus Mode) "
+                        "to simulate **Tier 1 / Tier 2 / Tier 3** non-intrusive user notifications."
                     )
                     with gr.Row():
                         ag_neck = gr.Slider(0, 60, value=32.0, step=1.0, label="Neck Flexion Angle (deg)")
                         ag_trunk = gr.Slider(0, 35, value=14.0, step=1.0, label="Trunk Flexion Angle (deg)")
                         ag_elbow = gr.Slider(60, 130, value=108.0, step=1.0, label="Elbow Angle (deg)")
-                        ag_mins = gr.Slider(0, 120, value=50.0, step=5.0, label="Continuous Standing (min)")
+                        ag_mins = gr.Slider(0, 120, value=35.0, step=5.0, label="Continuous Standing (min)")
                     with gr.Row():
                         ag_knee = gr.Checkbox(value=True, label="Locked Knees (>175 deg)")
                         ag_asym = gr.Checkbox(value=True, label="Asymmetric Hip Weight Shift")
                         ag_low_scr = gr.Checkbox(value=True, label="Active Display Too Low (>5% below eye)")
+                    with gr.Row():
+                        ag_dur_sec = gr.Slider(0, 120, value=45.0, step=5.0, label="Hazard Persistence Duration (sec)")
+                        ag_cooldown = gr.Slider(0, 30, value=15.0, step=1.0, label="Minutes Since Last Reminder (Cooldown >= 10m)")
+                        ag_focus = gr.Checkbox(value=False, label="Focus / Meeting Mode (Defer or Silence Alerts)")
                     plan_btn = gr.Button(
-                        "Generate Prioritized AI Coaching Plan", variant="primary"
+                        "Simulate Timing Gate & Generate AI Coaching Plan", variant="primary"
                     )
+                    plan_notif_html = gr.HTML(label="Simulated Tiered User Notification")
                     plan_df = gr.Dataframe(label="Prioritized Intervention Plan (Best-First Utility Search)")
                     plan_md = gr.Markdown()
 
                     plan_btn.click(
                         fn=run_ai_planning_agent,
-                        inputs=[ag_neck, ag_trunk, ag_elbow, ag_knee, ag_asym, ag_low_scr, ag_mins],
-                        outputs=[plan_df, plan_md],
+                        inputs=[
+                            ag_neck, ag_trunk, ag_elbow, ag_knee, ag_asym,
+                            ag_low_scr, ag_mins, ag_dur_sec, ag_cooldown, ag_focus,
+                        ],
+                        outputs=[plan_notif_html, plan_df, plan_md],
                         queue=False,
                     )
+
 if __name__ == "__main__":
     # Fix bool schema compatibility between Gradio and newer Pydantic versions.
     import gradio_client.utils as _gr_utils

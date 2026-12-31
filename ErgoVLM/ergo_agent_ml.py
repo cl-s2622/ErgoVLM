@@ -398,7 +398,7 @@ def run_supervised_ml_benchmark(
 
 
 # ==============================================================================
-# CIS 607 Module C: AI Logic, Search & Utility-Based Planning Agent
+# CIS 607 Module C: AI Logic, Search, Timing Control & Tiered Notification Agent
 # ==============================================================================
 def run_ai_planning_agent(
     neck_deg: float,
@@ -408,15 +408,30 @@ def run_ai_planning_agent(
     asymmetric_shift: bool,
     screen_too_low: bool,
     session_minutes: float,
+    hazard_duration_sec: float = 45.0,
+    mins_since_last_alert: float = 15.0,
+    focus_mode: bool = False,
 ):
     """
     Hybrid AI Agent combining:
     1. First-Order Logic Rules (deterministic hazard detection & safety guardrails)
     2. Utility-Based Best-First Search / Planning (prioritizes highest risk-reduction
        interventions per unit of user disruption)
+    3. Temporal Timing Control Gate (Persistence Window, Cooldown, Focus-Mode Deferral)
+       & Tiered Non-Intrusive Notification Strategy (Tier 1 / Tier 2 / Tier 3)
     """
     fired_rules = []
     candidate_actions = []
+
+    # Estimate RULA / REBA risk tier for timing & notification tiering
+    rula = (
+        1
+        + (2 if neck_deg > 20 else (1 if neck_deg > 10 else 0))
+        + (2 if trunk_deg > 20 else (1 if trunk_deg > 10 else 0))
+        + (1 if (elbow_deg < 80 or elbow_deg > 110) else 0)
+    )
+    reba = rula + (2 if asymmetric_shift else 0) + (1 if knee_locked else 0)
+    risk_tier = _risk_from_rula_reba(min(rula, 7), min(reba, 15))
 
     if neck_deg > 20 or screen_too_low:
         fired_rules.append("RULE_1: (neck_deg > 20 OR screen_too_low) => CERVICAL_FLEXION_HAZARD")
@@ -511,13 +526,109 @@ def run_ai_planning_agent(
             }
         )
 
+    # Step 3: Temporal Timing Control Gate & Tiered Notification Decision
+    top_action = plan_rows[0]["Planned Intervention"]
+    cooldown_min = 10.0
+
+    if risk_tier == "LOW" and session_minutes < 45:
+        tier_badge = "NO ALERT (NEUTRAL POSTURE)"
+        bg, fg, border = "#14532d", "#bbf7d0", "#22c55e"
+        modality = "Desktop Tray Icon: Green (Silent)"
+        timing_note = "Posture is neutral and standing duration is below 45 min. No interruption needed."
+        fired_rules.append("TIMING_GATE: PASS_SILENT (No hazard detected)")
+    elif mins_since_last_alert < cooldown_min:
+        tier_badge = f"SUPPRESSED — COOLDOWN ACTIVE ({mins_since_last_alert:.0f}/{cooldown_min:.0f} min)"
+        bg, fg, border = "#1f2937", "#e5e7eb", "#6b7280"
+        modality = "Suppressed (Alert-Fatigue Prevention)"
+        timing_note = (
+            f"Last reminder was {mins_since_last_alert:.0f} min ago (< {cooldown_min:.0f} min cooldown). "
+            "Logged silently to prevent alert fatigue."
+        )
+        fired_rules.append("TIMING_GATE: SUPPRESS_COOLDOWN (Prevent alert fatigue)")
+    elif session_minutes >= 45:
+        if focus_mode:
+            tier_badge = "TIER 3 DEFERRED — FOCUS / MEETING MODE"
+            bg, fg, border = "#312e81", "#e0e7ff", "#818cf8"
+            modality = "Silent Amber Tray Pulse (Micro-break deferred +10 min)"
+            timing_note = (
+                f"Standing duration reached {session_minutes:.0f} min, but Focus/Meeting Mode is ON. "
+                "Deferring 2-min break prompt to avoid interrupting workflow."
+            )
+            fired_rules.append("TIMING_GATE: DEFER_TIER_3 (Focus/Meeting Mode active)")
+        else:
+            tier_badge = "TIER 3 — ACTIVE MICRO-BREAK REMINDER"
+            bg, fg, border = "#7f1d1d", "#fecaca", "#ef4444"
+            modality = "2-Min Break Countdown Card + Optional Gentle Chime / Local TTS"
+            timing_note = (
+                f"Continuous standing reached {session_minutes:.0f} min (>= 45 min) and cooldown cleared. "
+                f"Primary action: {top_action}."
+            )
+            fired_rules.append("TIMING_GATE: TRIGGER_TIER_3 (Static fatigue threshold reached)")
+    elif risk_tier == "HIGH":
+        if hazard_duration_sec < 30:
+            tier_badge = f"SUPPRESSED — TRANSIENT MOVEMENT ({hazard_duration_sec:.0f}s < 30s)"
+            bg, fg, border = "#1f2937", "#e5e7eb", "#6b7280"
+            modality = "Suppressed (Waiting for 30s Persistence Window)"
+            timing_note = (
+                "HIGH-risk posture lasted under 30s (e.g., reaching for water or phone). "
+                "Holding reminder until sustained."
+            )
+            fired_rules.append("TIMING_GATE: SUPPRESS_TRANSIENT (< 30s HIGH persistence)")
+        elif focus_mode:
+            tier_badge = "TIER 2 DOWNGRADED → SILENT AMBIENT CUE (FOCUS MODE)"
+            bg, fg, border = "#312e81", "#e0e7ff", "#818cf8"
+            modality = "Silent Corner Badge Only (No Pop-up / No Sound)"
+            timing_note = (
+                f"Sustained HIGH risk ({hazard_duration_sec:.0f}s), downgraded to silent visual cue "
+                f"due to Focus Mode. Top fix: {top_action}."
+            )
+            fired_rules.append("TIMING_GATE: DOWNGRADE_TIER_2 (Focus Mode active)")
+        else:
+            tier_badge = "TIER 2 — ACTIONABLE VISUAL COACH CARD"
+            bg, fg, border = "#991b1b", "#fee2e2", "#f87171"
+            modality = "Side Coaching Card + 3-Line SoM Thumbnail [Done | Snooze 10m]"
+            timing_note = (
+                f"HIGH risk persisted for {hazard_duration_sec:.0f}s (>= 30s) and cooldown cleared. "
+                f"Delivering Step 1: {top_action}."
+            )
+            fired_rules.append("TIMING_GATE: TRIGGER_TIER_2 (Sustained HIGH risk >= 30s)")
+    else:  # MODERATE
+        if hazard_duration_sec < 60:
+            tier_badge = f"SUPPRESSED — TRANSIENT DRIFT ({hazard_duration_sec:.0f}s < 60s)"
+            bg, fg, border = "#1f2937", "#e5e7eb", "#6b7280"
+            modality = "Suppressed (Waiting for 60s Persistence Window)"
+            timing_note = (
+                "MODERATE posture drift lasted under 60s. Holding reminder to avoid false interruptions."
+            )
+            fired_rules.append("TIMING_GATE: SUPPRESS_TRANSIENT (< 60s MODERATE persistence)")
+        else:
+            tier_badge = "TIER 1 — AMBIENT NON-INTRUSIVE CUE"
+            bg, fg, border = "#78350f", "#fde68a", "#f59e0b"
+            modality = "Silent 3s OS Toast + Yellow Tray Icon (Flow-Preserving)"
+            timing_note = (
+                f"MODERATE drift persisted for {hazard_duration_sec:.0f}s (>= 60s). "
+                f"Delivering gentle cue: {top_action}."
+            )
+            fired_rules.append("TIMING_GATE: TRIGGER_TIER_1 (Sustained MODERATE drift >= 60s)")
+
+    notif_html = (
+        f'<div style="border-left:5px solid {border};background:{bg};color:{fg};'
+        f'padding:12px 16px;border-radius:8px;margin-bottom:10px;font-family:sans-serif">'
+        f'<div style="font-weight:700;font-size:14px;margin-bottom:4px">'
+        f'Notification Simulation: {tier_badge}</div>'
+        f'<div style="font-size:13px;margin-bottom:4px"><b>Modality:</b> {modality}</div>'
+        f'<div style="font-size:12.5px;opacity:0.95"><b>Timing Rationale:</b> {timing_note}</div>'
+        f'</div>'
+    )
+
     plan_df = pd.DataFrame(plan_rows)
     rules_md = (
-        "### AI Logic Inference & Privacy/Safety Guardrails\n"
-        "**Triggered First-Order Logic Rules:**\n"
+        "### AI Logic Inference, Timing Gate & Privacy Guardrails\n"
+        f"**Computed Risk Tier:** `{risk_tier}` (RULA `{min(rula, 7)}/7`, REBA `{min(reba, 15)}/15`)  \n"
+        "**Triggered First-Order Logic & Timing Rules:**\n"
         + "\n".join(f"- `{r}`" for r in fired_rules)
         + "\n\n**Ethical & Privacy Verification:**\n"
         "- **Local-First Execution:** 100% on-device inference; zero raw video or biometric frames transmitted to cloud.\n"
         "- **Non-Diagnostic Scope:** Screening heuristic only; users with persistent pain should consult a licensed physiotherapist."
     )
-    return plan_df, rules_md
+    return notif_html, plan_df, rules_md
