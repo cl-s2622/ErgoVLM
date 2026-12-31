@@ -611,14 +611,134 @@ def run_ai_planning_agent(
             )
             fired_rules.append("TIMING_GATE: TRIGGER_TIER_1 (Sustained MODERATE drift >= 60s)")
 
+    # Build a realistic simulated desktop home screen for the plugin preview.
+    tray_dot = "#22c55e"
+    tray_text = "ErgoAgent: Neutral"
+    edge_glow = "none"
+    overlay_html = ""
+    active_app_title = (
+        "Zoom Meeting — Q4 Product Review (Screen Sharing)"
+        if focus_mode
+        else "VS Code — project_report.tex (Active Work)"
+    )
+
+    if "NO ALERT" in tier_badge:
+        tray_dot = "#22c55e"
+        tray_text = "ErgoAgent: Optimal"
+        overlay_html = ""
+    elif "SUPPRESSED" in tier_badge:
+        tray_dot = "#9ca3af"
+        tray_text = "ErgoAgent: Suppressed"
+        overlay_html = (
+            '<div style="position:absolute;top:40px;right:14px;background:rgba(31,41,55,0.88);'
+            'color:#d1d5db;padding:6px 12px;border-radius:999px;font-size:11.5px;'
+            'border:1px solid #4b5563;backdrop-filter:blur(6px)">'
+            f'🔇 {tier_badge}</div>'
+        )
+    elif "TIER 1" in tier_badge:
+        tray_dot = "#f59e0b"
+        tray_text = "ErgoAgent: Mild Drift"
+        edge_glow = "inset 0 0 24px rgba(245, 158, 11, 0.55)"
+        overlay_html = (
+            '<div style="position:absolute;top:40px;right:14px;background:rgba(120,53,15,0.92);'
+            'color:#fde68a;padding:8px 14px;border-radius:10px;font-size:12px;'
+            'border:1px solid #f59e0b;box-shadow:0 4px 12px rgba(0,0,0,0.35)">'
+            '<b>🟡 Tier 1 Ambient Cue</b> · Silent 3s Toast<br>'
+            f'<span style="font-size:11.5px">Gentle check: {top_action}</span></div>'
+        )
+    elif "TIER 2 DOWNGRADED" in tier_badge or "TIER 3 DEFERRED" in tier_badge:
+        tray_dot = "#818cf8"
+        tray_text = "ErgoAgent: Focus Deferred"
+        overlay_html = (
+            '<div style="position:absolute;top:40px;right:14px;background:rgba(49,46,129,0.92);'
+            'color:#e0e7ff;padding:8px 14px;border-radius:10px;font-size:12px;'
+            'border:1px solid #818cf8;box-shadow:0 4px 12px rgba(0,0,0,0.35)">'
+            f'<b>🌙 {tier_badge}</b><br>'
+            '<span style="font-size:11.5px">Silent tray pulse only — active meeting undisturbed.</span></div>'
+        )
+    elif "TIER 2" in tier_badge:
+        tray_dot = "#ef4444"
+        tray_text = "ErgoAgent: Action Needed"
+        edge_glow = "inset 0 0 18px rgba(239, 68, 68, 0.35)"
+        icon_hint = (
+            "⬆️ Raise Display"
+            if "Display" in top_action
+            else ("🦵 Soften Knees" if "Knees" in top_action else "⚖️ Balance Stance")
+        )
+        overlay_html = (
+            '<div style="position:absolute;top:42px;right:16px;width:270px;background:rgba(17,24,39,0.94);'
+            'color:#f9fafb;padding:12px 14px;border-radius:12px;border:1px solid #ef4444;'
+            'box-shadow:0 10px 25px rgba(0,0,0,0.45);backdrop-filter:blur(8px)">'
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">'
+            '<span style="font-size:11px;font-weight:700;color:#fca5a5;letter-spacing:0.5px">TIER 2 · GLANCEABLE CARD</span>'
+            '<span style="font-size:11px;color:#9ca3af">15s fix</span></div>'
+            f'<div style="font-size:15px;font-weight:700;margin-bottom:4px">{icon_hint}</div>'
+            f'<div style="font-size:11.5px;color:#d1d5db;margin-bottom:10px">{top_action}</div>'
+            '<div style="display:flex;gap:6px">'
+            '<span style="background:#10b981;color:#052e16;padding:4px 9px;border-radius:6px;font-size:11px;font-weight:700">✓ Done</span>'
+            '<span style="background:#374151;color:#e5e7eb;padding:4px 9px;border-radius:6px;font-size:11px">View SoM</span>'
+            '<span style="background:#374151;color:#e5e7eb;padding:4px 9px;border-radius:6px;font-size:11px">Snooze 10m</span>'
+            '</div></div>'
+        )
+    else:
+        tray_dot = "#ef4444"
+        tray_text = "ErgoAgent: Break Due"
+        edge_glow = "inset 0 0 22px rgba(239, 68, 68, 0.45)"
+        overlay_html = (
+            '<div style="position:absolute;bottom:18px;right:16px;width:285px;background:rgba(127,29,29,0.95);'
+            'color:#fef2f2;padding:14px 16px;border-radius:12px;border:1px solid #f87171;'
+            'box-shadow:0 12px 28px rgba(0,0,0,0.5)">'
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">'
+            '<span style="font-size:11px;font-weight:700;color:#fecaca">TIER 3 · ACTIVE MICRO-BREAK</span>'
+            '<span style="font-size:11px;background:rgba(0,0,0,0.3);padding:2px 6px;border-radius:4px">🔊 Soft Chime</span></div>'
+            '<div style="font-size:18px;font-weight:800;margin-bottom:4px">🚶 02:00 Mobility Reset</div>'
+            f'<div style="font-size:11.5px;color:#fee2e2;margin-bottom:10px">Standing for {session_minutes:.0f} min. Walk briefly to restore lower-limb circulation.</div>'
+            '<div style="display:flex;gap:6px">'
+            '<span style="background:#fef2f2;color:#7f1d1d;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:700">Start 2m Timer</span>'
+            '<span style="background:rgba(0,0,0,0.35);color:#fee2e2;padding:4px 10px;border-radius:6px;font-size:11px">Defer +10m</span>'
+            '</div></div>'
+        )
+
     notif_html = (
+        '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;margin-bottom:12px">'
         f'<div style="border-left:5px solid {border};background:{bg};color:{fg};'
-        f'padding:12px 16px;border-radius:8px;margin-bottom:10px;font-family:sans-serif">'
-        f'<div style="font-weight:700;font-size:14px;margin-bottom:4px">'
-        f'Notification Simulation: {tier_badge}</div>'
-        f'<div style="font-size:13px;margin-bottom:4px"><b>Modality:</b> {modality}</div>'
-        f'<div style="font-size:12.5px;opacity:0.95"><b>Timing Rationale:</b> {timing_note}</div>'
-        f'</div>'
+        f'padding:10px 14px;border-radius:8px;margin-bottom:10px">'
+        f'<div style="font-weight:700;font-size:13.5px">Decision: {tier_badge}</div>'
+        f'<div style="font-size:12px;margin-top:2px"><b>Modality:</b> {modality} · <b>Rationale:</b> {timing_note}</div>'
+        '</div>'
+        f'<div style="position:relative;height:255px;border-radius:12px;overflow:hidden;'
+        f'background:linear-gradient(135deg,#0f172a 0%,#1e293b 55%,#334155 100%);'
+        f'border:1px solid #475569;box-shadow:{edge_glow}, 0 8px 20px rgba(0,0,0,0.25)">'
+        '<div style="height:28px;background:rgba(15,23,42,0.92);color:#e2e8f0;display:flex;'
+        'justify-content:space-between;align-items:center;padding:0 12px;font-size:11.5px;border-bottom:1px solid #334155">'
+        '<div><b>Workspace</b> &nbsp; File &nbsp; Edit &nbsp; View &nbsp; Window</div>'
+        f'<div style="display:flex;align-items:center;gap:10px">'
+        f'<span style="display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,0.08);padding:2px 8px;border-radius:999px">'
+        f'<span style="width:8px;height:8px;border-radius:50%;background:{tray_dot};display:inline-block"></span>'
+        f'{tray_text}</span>'
+        '<span>14:35</span></div></div>'
+        '<div style="margin:18px 22px;width:62%;height:175px;background:#0b1120;border-radius:8px;'
+        'border:1px solid #334155;box-shadow:0 6px 18px rgba(0,0,0,0.4);overflow:hidden">'
+        '<div style="height:24px;background:#1e293b;padding:0 10px;display:flex;align-items:center;gap:6px;font-size:11px;color:#94a3b8">'
+        '<span style="width:8px;height:8px;border-radius:50%;background:#ef4444"></span>'
+        '<span style="width:8px;height:8px;border-radius:50%;background:#f59e0b"></span>'
+        '<span style="width:8px;height:8px;border-radius:50%;background:#22c55e"></span>'
+        f'<span style="margin-left:6px">{active_app_title}</span></div>'
+        '<div style="padding:12px;font-family:monospace;font-size:11.5px;color:#94a3b8;line-height:1.55">'
+        '<span style="color:#38bdf8">\\section</span>{Introduction}<br>'
+        'Standing workstations are widely adopted in modern hybrid offices...<br>'
+        '<span style="color:#4ade80">% User actively typing in Flow State (zero window obstruction)</span><br>'
+        'ErgoAgent monitors posture locally with 0 cloud telemetry...<span style="color:#f8fafc">|</span>'
+        '</div></div>'
+        f'{overlay_html}'
+        '</div>'
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;'
+        'padding:8px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;color:#334155">'
+        '<div><b>ErgoAgent Desktop Plugin (Prototype Preview)</b> · Calm Technology Tray Client (Local-Only)</div>'
+        '<div style="display:flex;gap:8px">'
+        '<span style="background:#0f172a;color:#f8fafc;padding:4px 10px;border-radius:6px;font-size:11.5px;font-weight:600">macOS Menu Bar (.dmg)</span>'
+        '<span style="background:#1d4ed8;color:#f8fafc;padding:4px 10px;border-radius:6px;font-size:11.5px;font-weight:600">Windows Tray (.exe)</span>'
+        '</div></div></div>'
     )
 
     plan_df = pd.DataFrame(plan_rows)
