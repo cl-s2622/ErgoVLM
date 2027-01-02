@@ -39,6 +39,7 @@ DTYPE = torch.float16 if DEVICE == "cuda" else torch.float32
 OUTPUT_DIR = "./ergovlm_standing_outputs"
 IMG_OUT_DIR = os.path.join(OUTPUT_DIR, "jpg_results")
 CSV_TRAINING_PATH = os.path.join(OUTPUT_DIR, "ergo_standing_for_training.csv")
+ACCENT_BROWN_BGR = (60, 94, 139)
 os.makedirs(IMG_OUT_DIR, exist_ok=True)
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -198,7 +199,7 @@ class StandingKinematicModuleA:
         if knee_visible:
             edges += [("hip", "knee"), ("knee", "ankle")]
         for a, b in edges:
-            cv2.line(skel_vis, ipts[a], ipts[b], (0, 220, 255), 5)
+            cv2.line(skel_vis, ipts[a], ipts[b], ACCENT_BROWN_BGR, 5)
         for point in ipts.values():
             cv2.circle(skel_vis, point, 9, (0, 0, 0), -1)
             cv2.circle(skel_vis, point, 6, (0, 0, 255), -1)
@@ -335,14 +336,14 @@ class StandingSpatialModuleB:
             filtered_boxes.append([x1, y1, x2, y2])
             filtered_labels.append(lbl)
             lbl_l = lbl.lower()
-            cv2.rectangle(spatial_vis, (x1, y1), (x2, y2), (255, 165, 0), 2)
+            cv2.rectangle(spatial_vis, (x1, y1), (x2, y2), ACCENT_BROWN_BGR, 2)
             cv2.putText(
                 spatial_vis,
                 f"[{lbl[:1].upper()}{len(filtered_labels)}] {lbl}",
                 (x1, max(y1 - 8, 15)),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.55,
-                (255, 165, 0),
+                ACCENT_BROWN_BGR,
                 2,
             )
 
@@ -446,7 +447,7 @@ def draw_standing_counterfactual_som(
         zip(spatial_data["bboxes"], spatial_data["labels"])
     ):
         x1, y1, x2, y2 = map(int, box)
-        cv2.rectangle(vis, (x1, y1), (x2, y2), (255, 165, 0), 2)
+        cv2.rectangle(vis, (x1, y1), (x2, y2), ACCENT_BROWN_BGR, 2)
         equipment_labels.append(
             (f"[{lbl[:1].upper()}{i + 1}] {lbl}", (x1, max(y1 - 8, 48)))
         )
@@ -496,7 +497,7 @@ def draw_standing_counterfactual_som(
     )
 
     for label, origin in equipment_labels:
-        _draw_text_with_background(vis, label, origin, (255, 165, 0))
+        _draw_text_with_background(vis, label, origin, ACCENT_BROWN_BGR)
 
     target_1_y = min(h - 8, max(52, pts["eye"][1] - 8))
     target_2_y = min(h - 8, max(80, target_2_line_y - 8))
@@ -855,8 +856,8 @@ def _build_risk_status_html(metrics: dict) -> str:
     elif 3 <= rula <= 4:
         risk_label, background, foreground = (
             "MODERATE RISK",
-            "#78350f",
-            "#fde68a",
+            "#6F4E37",
+            "#F5F0E6",
         )
     else:
         risk_label, background, foreground = "LOW RISK", "#14532d", "#bbf7d0"
@@ -1220,6 +1221,11 @@ def _run_selected_coaching_comparison(
 
 
 APP_CSS = """
+body,
+.gradio-container {
+    background-color: #F5F0E6 !important;
+}
+
 footer svg,
 .gradio-container img[alt="logo"],
 footer img[alt="logo"] {
