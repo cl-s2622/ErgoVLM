@@ -40,6 +40,67 @@ FEATURE_COLS = [
 RISK_LABELS = ["LOW", "MODERATE", "HIGH"]
 
 
+class AnthropometricProfileAgent:
+    """
+    Computes personalized body proportions and adaptive ergonomic targets
+    based on Winter's biomechanical anthropometry standards.
+    """
+
+    @staticmethod
+    def compute_body_proportions(keypoints_dict):
+        """
+        Input: keypoints_dict containing 'ear', 'shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle', 'eye'
+        Output: Normalized anthropometric ratios and custom ergonomic targets
+        """
+        pts = keypoints_dict
+        p_shoulder = np.array(pts["shoulder"])
+        p_elbow = np.array(pts["elbow"])
+        p_wrist = np.array(pts["wrist"])
+        p_hip = np.array(pts["hip"])
+        p_knee = np.array(pts["knee"])
+        p_ankle = np.array(pts["ankle"])
+        p_eye = np.array(pts["eye"])
+
+        l_trunk = np.linalg.norm(p_shoulder - p_hip)
+        l_upper_arm = np.linalg.norm(p_shoulder - p_elbow)
+        l_forearm = np.linalg.norm(p_elbow - p_wrist)
+
+        has_legs = p_knee[0] > 0 and p_ankle[0] > 0
+        l_thigh = np.linalg.norm(p_hip - p_knee) if has_legs else l_trunk * 0.88
+        l_shank = np.linalg.norm(p_knee - p_ankle) if has_legs else l_trunk * 0.82
+
+        total_leg = l_thigh + l_shank
+        cormic_ratio = round(float(l_trunk / max(total_leg, 1.0)), 3)
+        arm_trunk_ratio = round(
+            float((l_upper_arm + l_forearm) / max(l_trunk, 1.0)), 3
+        )
+
+        if cormic_ratio > 0.53:
+            body_type = "Long-Torso / Short-Legs (High Center of Mass)"
+            desk_offset_factor = 1.05
+        elif cormic_ratio < 0.46:
+            body_type = "Long-Legs / Short-Torso"
+            desk_offset_factor = 0.95
+        else:
+            body_type = "Harmonic Proportional Stature"
+            desk_offset_factor = 1.00
+
+        ideal_desk_y = p_shoulder[1] + (
+            l_upper_arm * 1.02 * desk_offset_factor
+        )
+        ideal_eye_y = p_eye[1]
+
+        return {
+            "cormic_ratio": cormic_ratio,
+            "arm_trunk_ratio": arm_trunk_ratio,
+            "body_somatotype": body_type,
+            "desk_offset_factor": desk_offset_factor,
+            "adaptive_target_1_eye_y": round(float(ideal_eye_y), 1),
+            "adaptive_target_2_elbow_y": round(float(ideal_desk_y), 1),
+            "trunk_pixel_height": round(float(l_trunk), 1),
+        }
+
+
 def _risk_from_rula_reba(rula: float, reba: float) -> str:
     if rula >= 5 or reba >= 5:
         return "HIGH"
