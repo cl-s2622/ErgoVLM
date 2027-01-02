@@ -315,10 +315,12 @@ def run_supervised_ml_benchmark(
 
     models = {
         "Logistic Regression": LogisticRegression(max_iter=1000, random_state=607),
+        "SVM (Linear Kernel)": SVC(kernel="linear", C=1.5, random_state=607),
         "SVM (RBF Kernel)": SVC(kernel="rbf", C=1.5, random_state=607),
         "Random Forest (Ensemble)": RandomForestClassifier(
             n_estimators=120, max_depth=8, random_state=607
         ),
+        "k-NN (k=1)": KNeighborsClassifier(n_neighbors=1),
         "k-NN (k=5)": KNeighborsClassifier(n_neighbors=5),
     }
 
@@ -328,12 +330,17 @@ def run_supervised_ml_benchmark(
     best_rem_f1 = -1.0
     best_preds = None
     rf_importances = None
+    lr_coefficients = None
+    lr_classes = None
 
     for name, clf in models.items():
         preds = cross_val_predict(clf, X_scaled, y, cv=skf)
         cm = confusion_matrix(y, preds, labels=RISK_LABELS)
 
         clf.fit(X_scaled, y)
+        train_accuracy = round(
+            float(accuracy_score(y, clf.predict(X_scaled))) * 100, 2
+        )
         t_inf = time.perf_counter()
         for _ in range(50):
             _ = clf.predict(X_scaled[:1])
@@ -362,11 +369,16 @@ def run_supervised_ml_benchmark(
 
         if name.startswith("Random Forest"):
             rf_importances = clf.feature_importances_
+        elif name == "Logistic Regression":
+            lr_coefficients = clf.coef_.copy()
+            lr_classes = clf.classes_.copy()
 
         rows.append(
             {
                 "ML Model": name,
                 "Accuracy (%)": acc,
+                "Train Accuracy (%)": train_accuracy,
+                "Train-CV Accuracy Gap (pp)": round(train_accuracy - acc, 2),
                 "Macro-F1 (%)": macro_f1,
                 "HIGH-Risk Recall (%)": high_recall,
                 "Critical Miss (HIGH->LOW)": crit_miss,
@@ -382,7 +394,12 @@ def run_supervised_ml_benchmark(
 
     # 3-panel compliant JPG chart (<= 1920x1080)
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=120)
-    short_names = [m.replace(" (Ensemble)", "").replace(" (RBF Kernel)", "") for m in res_df["ML Model"]]
+    short_names = [
+        m.replace(" (Ensemble)", "")
+        .replace(" (Linear Kernel)", " (Linear)")
+        .replace(" (RBF Kernel)", " (RBF)")
+        for m in res_df["ML Model"]
+    ]
     x_pos = np.arange(len(res_df))
     w = 0.26
 
@@ -444,15 +461,67 @@ def run_supervised_ml_benchmark(
             f"`{FEATURE_COLS[i]}` ({rf_importances[i]*100:.1f}%)" for i in top_idx
         )
 
+    lr_top_feat_text = ""
+    if lr_coefficients is not None and lr_classes is not None:
+        mean_abs_coefficients = np.mean(np.abs(lr_coefficients), axis=0)
+        top_idx = np.argsort(mean_abs_coefficients)[::-1][:3]
+        lr_top_feat_text = "; ".join(
+            f"`{FEATURE_COLS[i]}` (mean |coef| {mean_abs_coefficients[i]:.3f}; "
+            + ", ".join(
+                f"{class_name}: {lr_coefficients[class_idx, i]:+.3f}"
+                for class_idx, class_name in enumerate(lr_classes)
+            )
+            + ")"
+            for i in top_idx
+        )
+
+    metrics_by_model = res_df.set_index("ML Model")
+    knn_1 = metrics_by_model.loc["k-NN (k=1)"]
+    knn_5 = metrics_by_model.loc["k-NN (k=5)"]
+    knn_gap_note = (
+        "The larger k=1 train-to-CV gap is consistent with greater noise sensitivity "
+        "and overfitting from relying on a single neighbor."
+        if knn_1["Train-CV Accuracy Gap (pp)"] > knn_5["Train-CV Accuracy Gap (pp)"]
+        else "This run does not show a larger k=1 train-to-CV gap than k=5."
+    )
+    svm_linear_far = metrics_by_model.loc[
+        "SVM (Linear Kernel)", "False Alarm Rate (%)"
+    ]
+    svm_rbf_far = metrics_by_model.loc["SVM (RBF Kernel)", "False Alarm Rate (%)"]
+    svm_far_delta = svm_rbf_far - svm_linear_far
+    if svm_far_delta > 0:
+        svm_far_note = (
+            f"Linear has **`{svm_far_delta:.2f} pp`** fewer false alarms in this run, "
+            "supporting lower observed alert-fatigue risk."
+        )
+    elif svm_far_delta < 0:
+        svm_far_note = (
+            f"Linear has **`{abs(svm_far_delta):.2f} pp`** more false alarms in this run; "
+            "the expected reduction is not observed."
+        )
+    else:
+        svm_far_note = "Both kernels have the same false alarm rate."
+
+    best_row = metrics_by_model.loc[best_model_name]
     img_rgb = cv2.cvtColor(cv2.imread(jpg_path), cv2.COLOR_BGR2RGB)
     summary_md = (
         f"### Supervised Reminder-Satisfaction Benchmark\n"
         f"- **Selected Real-Time Reminder Engine:** **`{best_model_name}`** "
-        f"(Reminder Trigger F1: **`{best_rem_f1}%`**, Critical Miss `HIGH->LOW`: **`0`**).\n"
-        f"- **Why Models Differ for User Reminders:** All 4 models achieve zero critical misses, "
-        f"but **SVM (RBF)** produces a higher False Alarm Rate (alert fatigue), whereas "
-        f"**Logistic Regression** balances the highest Reminder F1, lowest false alarms, and sub-millisecond CPU latency.\n"
-        f"- **Top 3 Biomechanical Predictors (Random Forest):** {top_feat_text}.\n"
+        f"(Reminder Trigger F1: **`{best_rem_f1}%`**, Critical Miss `HIGH->LOW`: "
+        f"**`{int(best_row['Critical Miss (HIGH->LOW)'])}`**).\n"
+        f"- **k-NN Overfitting Check (5-Fold CV):** k=1: train accuracy "
+        f"`{knn_1['Train Accuracy (%)']}%`, CV accuracy `{knn_1['Accuracy (%)']}%`, "
+        f"gap `{knn_1['Train-CV Accuracy Gap (pp)']} pp`; "
+        f"k=5: train accuracy `{knn_5['Train Accuracy (%)']}%`, "
+        f"CV accuracy `{knn_5['Accuracy (%)']}%`, "
+        f"gap `{knn_5['Train-CV Accuracy Gap (pp)']} pp`. {knn_gap_note}\n"
+        f"- **SVM Kernel / Alert-Fatigue Comparison:** Linear false alarm rate "
+        f"`{svm_linear_far}%` vs RBF `{svm_rbf_far}%`; {svm_far_note}\n"
+        f"- **Interpretability — Logistic Regression:** Top 3 standardized-feature "
+        f"coefficients (ranked by mean absolute coefficient; signed by class): "
+        f"{lr_top_feat_text}.\n"
+        f"- **Explainability — Random Forest:** Top 3 global feature importances: "
+        f"{top_feat_text}.\n"
         f"- **Saved JPG:** `{jpg_path}` | **Benchmark CSV:** `{csv_out}`"
     )
     return img_rgb, res_df, summary_md, os.path.abspath(jpg_path)
@@ -761,11 +830,15 @@ def run_ai_planning_agent(
         )
 
     notif_html = (
-        '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;margin-bottom:12px">'
-        f'<div style="border-left:5px solid {border};background:{bg};color:{fg};'
+        f'<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;'
+        f'color:{fg} !important;margin-bottom:12px">'
+        f'<div style="border-left:5px solid {border};background:{bg};color:{fg} !important;'
         f'padding:10px 14px;border-radius:8px;margin-bottom:10px">'
-        f'<div style="font-weight:700;font-size:13.5px">Decision: {tier_badge}</div>'
-        f'<div style="font-size:12px;margin-top:2px"><b>Modality:</b> {modality} · <b>Rationale:</b> {timing_note}</div>'
+        f'<div style="font-weight:700;font-size:13.5px;color:{fg} !important">'
+        f'Decision: {tier_badge}</div>'
+        f'<div style="font-size:12px;margin-top:2px;color:{fg} !important">'
+        f'<b style="color:{fg} !important">Modality:</b> {modality} · '
+        f'<b style="color:{fg} !important">Rationale:</b> {timing_note}</div>'
         '</div>'
         f'<div style="position:relative;height:255px;border-radius:12px;overflow:hidden;'
         f'background:linear-gradient(135deg,#0f172a 0%,#1e293b 55%,#334155 100%);'

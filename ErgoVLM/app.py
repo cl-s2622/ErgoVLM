@@ -23,6 +23,7 @@ from model_benchmark import (
     run_segformer_vs_rtmpose,
 )
 from ergo_agent_ml import (
+    AnthropometricProfileAgent,
     run_ai_planning_agent,
     run_supervised_ml_benchmark,
     run_unsupervised_posture_discovery,
@@ -434,7 +435,9 @@ def _draw_text_with_background(
     )
 
 
-def draw_standing_counterfactual_som(bgr_img, kin_data, spatial_data):
+def draw_standing_counterfactual_som(
+    bgr_img, kin_data, spatial_data, anthropometric_profile=None
+):
     vis = bgr_img.copy()
     h, w = vis.shape[:2]
     equipment_labels = []
@@ -463,8 +466,14 @@ def draw_standing_counterfactual_som(bgr_img, kin_data, spatial_data):
         for x in range(0, w, 20):
             cv2.line(vis, (x, y), (min(x + 10, w), y), (0, 255, 0), 3)
 
+    target_2_line_y = pts["elbow"][1]
+    if anthropometric_profile is not None:
+        target_2_line_y = int(
+            round(anthropometric_profile["adaptive_target_2_elbow_y"])
+        )
+    target_2_line_y = min(h - 1, max(0, target_2_line_y))
     _dashed_h(pts["eye"][1])
-    _dashed_h(pts["elbow"][1])
+    _dashed_h(target_2_line_y)
 
     plumb_x = pts["hip"][0]
     for y in range(
@@ -490,7 +499,7 @@ def draw_standing_counterfactual_som(bgr_img, kin_data, spatial_data):
         _draw_text_with_background(vis, label, origin, (255, 165, 0))
 
     target_1_y = min(h - 8, max(52, pts["eye"][1] - 8))
-    target_2_y = min(h - 8, max(80, pts["elbow"][1] - 8))
+    target_2_y = min(h - 8, max(80, target_2_line_y - 8))
     if target_2_y - target_1_y < 24:
         target_2_y = min(h - 8, target_1_y + 24)
         if target_2_y - target_1_y < 24:
@@ -915,10 +924,16 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline, progress=None)
     if kin is None:
         return None, None, None, "No person detected in image.", "", "", ""
 
+    anthropometric_profile = AnthropometricProfileAgent.compute_body_proportions(
+        kin["key_joints"]
+    )
+
     if progress is not None:
         progress(0.25, desc="Grounding equipment with Florence-2")
     spa, spa_bgr = MOD_B.ground_standing_desk(bgr, kin)
-    som_bgr = draw_standing_counterfactual_som(bgr, kin, spa)
+    som_bgr = draw_standing_counterfactual_som(
+        bgr, kin, spa, anthropometric_profile=anthropometric_profile
+    )
     ts = int(time.time())
     jpg_path = os.path.join(IMG_OUT_DIR, f"ergovlm_standing_som_{ts}.jpg")
     save_compliant_jpg(som_bgr, jpg_path)
@@ -934,6 +949,13 @@ def run_standing_ui(input_rgb, ref_neck, ref_trunk, run_baseline, progress=None)
         "delta_trunk_deg": kin["delta_trunk_deg"],
         "rula_score": kin["rula_score"],
         "reba_score": kin["reba_score"],
+        "cormic_ratio": anthropometric_profile["cormic_ratio"],
+        "arm_trunk_ratio": anthropometric_profile["arm_trunk_ratio"],
+        "body_somatotype": anthropometric_profile["body_somatotype"],
+        "desk_offset_factor": anthropometric_profile["desk_offset_factor"],
+        "adaptive_target_2_elbow_y": anthropometric_profile[
+            "adaptive_target_2_elbow_y"
+        ],
         "monitor_alignment": spa["monitor_alignment"],
         "standing_desk_height": spa["standing_desk_height"],
         "anti_fatigue_mat": spa["anti_fatigue_mat"],
@@ -1601,8 +1623,9 @@ with gr.Blocks(
                 with gr.Tab("2. Supervised ML Benchmark (LR / k-NN / SVM / RF)"):
                     gr.Markdown(
                         "### Supervised Ergonomic Risk Prediction (5-Fold Stratified CV)\n"
-                        "Benchmarks **Logistic Regression**, **k-NN**, **SVM (RBF Kernel)**, "
-                        "and **Random Forest (Ensemble)** on standing-desk biomechanical telemetry."
+                        "Compares **k-NN (k=1 vs k=5)** overfit gaps and **SVM (Linear vs RBF)** "
+                        "false-alarm rates, alongside **Logistic Regression** and "
+                        "**Random Forest (Ensemble)** on standing-desk biomechanical telemetry."
                     )
                     sup_btn = gr.Button(
                         "Run 5-Fold Supervised ML Benchmark", variant="primary"
@@ -1613,7 +1636,9 @@ with gr.Blocks(
                         show_label=False,
                     )
                     sup_dl = gr.DownloadButton("Download ML Benchmark Chart JPG")
-                    sup_df = gr.Dataframe(label="5-Fold CV Accuracy, Macro-F1 & Latency")
+                    sup_df = gr.Dataframe(
+                        label="5-Fold CV, Train/CV Gap, Risk Metrics & Latency"
+                    )
                     sup_md = gr.Markdown()
 
                     sup_btn.click(
